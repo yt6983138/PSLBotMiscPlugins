@@ -64,3 +64,7 @@ None.
 ## Revisions
 
 - 2026-11-15: addenda of 2026-11-07 folded into the body; pre-fold text at `bed70fd`.
+
+## Addendum (2026-11-29)
+
+- **CLI arguments leave the lifetime service.** Program argument registration and parsing moved out of the lifetime service into a pre-`Load` plugin hook so help, version, and parse errors exit before `Load`.
