@@ -161,7 +161,12 @@ Existing default texts that name old commands are reworded to the new names: `Co
 
 The Consequences line "Local-mode users never appear on the leaderboard" no longer holds: local users are now ranked. The current rule is in the addenda of [ADR 0002](0002-LocalScoreSystem.md). The original text is not rewritten after freeze.
 
+## Addendum (owner decision, 2026-12-07): account lifecycle moved to `AccountService`
+
+The account lifecycle methods that the frozen body above attributes to `SaveService` — `StartLocalAsync`, `EnsureLocalSaveAsync`, `UseCloudAsync`, `ActivateCloudAsync`, `DeleteAccountAsync`, and `CreateDefaultLocalSaveEntity` — were moved out of `SaveService` into a dedicated `AccountService` (`PSLDiscordBot.Core/Services/AccountService.cs`), which injects only `DataBaseService` and `ILogger<AccountService>`. The deletion event `OnLeaderboardEntryInvalidated` was renamed to `OnAccountDeleted` and moved with them; it is raised by `AccountService.DeleteAccountAsync` after commit (the argument is the affected user ID), and `LeaderboardService` subscribes to it under its lock. The frozen text naming `SaveService.ActivateCloudAsync`, `SaveService.StartLocalAsync`, `SaveService.UseCloudAsync`, `SaveService.DeleteAccountAsync`, `SaveService.EnsureLocalSaveAsync`, and `SaveService.TryHandleCloudAsync` is not rewritten after freeze; those symbols now resolve on `AccountService` (lifecycle) and `SaveService` (the reply adapter), respectively. `SaveService` retains only the cross-source coordinator (`GetSaveAsync`, `GetPlayerInfoAsync`) and the Discord reply adapters (`TryHandle*`, `HandleAsync`, `OnSaveContextFetched`). Current service boundaries and contracts are in [ExistingUtilities.md](../ExistingUtilities.md) and [LocalScores.md](../Topics/LocalScores.md).
+
 ## Revisions
 
 - 2026-11-15: addendum of 2026-11-14 folded into the body; pre-fold text at `ab9d55e`; supersession pointers to ADRs 0009 and 0013 added. The validation line was reworded to defer to `AGENTS.md` because the old build-only wording predates the offline allowlist (owner decision).
 - 2026-11-26: addendum added for the outdated leaderboard line; no existing text changed.
+- 2026-12-07: addendum added recording the move of account lifecycle methods and the deletion event from `SaveService` to `AccountService` (rename `OnLeaderboardEntryInvalidated` → `OnAccountDeleted`); no existing text changed.
