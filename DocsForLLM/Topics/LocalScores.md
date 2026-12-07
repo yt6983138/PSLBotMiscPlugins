@@ -29,7 +29,7 @@ Current behaviour of the local (user-submitted) score collection. Accepted decis
 
 ## Staged imports and workflow state
 
-- `LocalWorkflowStore<TPayload>` is process-local, with a fixed `LifeTime` of 15 minutes. Staged imports (`StagedLocalImport`) and score-select drafts (`LocalScoreDraft`) use it.
+- `OwnedSingleUseCache<TPayload>` (`Services/OwnedSingleUseCache.cs`) is process-local: `Add(ulong, TPayload)` returns a `Guid` and `TryTake(ulong, Guid)` removes the entry atomically and only for its owner, with a fixed `LifeTime` of 15 minutes, a 1024-entry LRU capacity, and a `BitFaster.Caching` `ICache<Guid, Entry>` backing (expired entries are purged on access). Staged imports (`StagedLocalImport`) and score-select drafts (`LocalScoreDraft`) use its two DI-registered instances.
 - `LocalCommand` routes its components on the first payload byte (score-select menu, import Proceed); the account delete-confirm button uses `DeleteConfirmComponentKind` in `AccountCommand`, whose `HandleInteraction` re-reads the user record and TOS agreement before calling `DeleteAccountAsync`. See the payload constants in those commands.
 - Proceed takes the entry atomically and owner-bound, rechecks only that the user record exists, and commits the staged snapshot without reloading or re-merging. Score-select re-reads the current collection at selection time, without a local-mode check.
 - An import applies directly only without conflict or rejection; any chart overlap, rejected/skipped input, removed chart, or changed non-score data prompts.
