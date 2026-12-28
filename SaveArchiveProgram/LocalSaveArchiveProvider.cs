@@ -10,17 +10,27 @@ using System.Text.Json.Nodes;
 namespace SaveArchiveProgram;
 
 /// <summary>
-/// Reads the newest save of the newest archive written by <see cref="SaveArchiveService"/> for one user. Only the
+/// Manifest of one archive on disk.
+/// </summary>
+public record class ArchivedInfo(DateTime ArchivedAt, List<string> ArchivedFiles);
+
+/// <summary>
+/// Reads the newest save of one user's newest archive under <see cref="ArchiveProgramDir"/>. Only the
 /// requesting user's own archive directory is ever touched.
 /// </summary>
 public static class LocalSaveArchiveProvider
 {
 	/// <summary>
+	/// Root of the archives, one directory per user.
+	/// </summary>
+	public const string ArchiveProgramDir = "./ArchiveProgram";
+
+	/// <summary>
 	/// Provisional limit on one archived ZIP's raw file size and on its total declared decoded entry size. Owner confirmation pending.
 	/// </summary>
 	public const long MaxArchiveBytes = 16 * 1024 * 1024;
 
-	// Archives are only created for international users (ArchiveSaveCommand), and the archive records do not store the flag.
+	// Archives were only created for international users, and the archive records do not store the flag.
 	private const bool ArchivedSavesAreInternational = true;
 
 	// The archived ZIP is decrypted without a live session; Save.Decrypt ignores the token (owner-confirmed).
@@ -75,7 +85,7 @@ public static class LocalSaveArchiveProvider
 
 	private static async Task<LatestArchive?> FindLatestAsync(ulong userId, ILogger logger)
 	{
-		string userDir = Path.GetFullPath($"{SaveArchiveService.ArchiveProgramDir}/{userId}");
+		string userDir = Path.GetFullPath($"{ArchiveProgramDir}/{userId}");
 		if (!Directory.Exists(userDir)) return null;
 
 		List<long> archivedTimes = [];

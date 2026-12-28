@@ -71,7 +71,7 @@ public partial class TransferToChinaCommand : CommandBase
 		string? optionalToken = arg.GetOptionOrDefault<string>("account_token");
 
 		// quick defense to not waste the user's time
-		if (!Directory.Exists($"{SaveArchiveService.ArchiveProgramDir}/{data!.UserId}"))
+		if (!Directory.Exists($"{LocalSaveArchiveProvider.ArchiveProgramDir}/{data!.UserId}"))
 		{
 			await arg.QuickReply("Sorry, there is no archived save to transfer for you.");
 			return;
@@ -186,7 +186,7 @@ public partial class TransferToChinaCommand : CommandBase
 			userData = await db.GetUserDataDirectlyAsync(arg.User.Id).EnsureNotNull();
 		}
 
-		DirectoryInfo archivedDir = new($"{SaveArchiveService.ArchiveProgramDir}/{userData.UserId}");
+		DirectoryInfo archivedDir = new($"{LocalSaveArchiveProvider.ArchiveProgramDir}/{userData.UserId}");
 		FileInfo latestArchiveInfo = archivedDir.GetFiles("ArchivedInfo_*.json")
 			.Select(x => (x, long.Parse(x.Name[13..^5])))
 			.MaxBy(x => x.Item2).x;
