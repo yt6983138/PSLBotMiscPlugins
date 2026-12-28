@@ -44,7 +44,7 @@ public partial class TransferToChinaCommand : CommandBase
 	}
 
 	public override OneOf<string, LocalizedString> PSLName => "transfer-to-china";
-	public override OneOf<string, LocalizedString> PSLDescription => "Transfer your international save to China account.";
+	public override OneOf<string, LocalizedString> PSLDescription => "Transfer your newest archived international save to a China account.";
 
 	public override IReadOnlyList<IConstraint> MasterConstraints => [this._registeredConstraint, this._tosConstraint];
 
@@ -144,7 +144,7 @@ public partial class TransferToChinaCommand : CommandBase
 			If no, please rerun this command and try another account to login.
 			If yes, please read the following instructions carefully and click "Proceed" to continue:
 			1. Make sure you have a backup of your China account data, as this process may overwrite your current save data.
-			2. After doing so and clicking "Proceed", your latest international save data will be transferred to your China account. This process is **irreversible**.
+			2. After doing so and clicking "Proceed", your newest archived international save will be transferred to your China account. This process is **irreversible**.
 
 			**Warning:**
 			- This writes your save data into the China-server (TapTap China) cloud save of the destination account, and may overwrite existing data there.
