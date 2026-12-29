@@ -14,7 +14,7 @@ public class LoginQrCodeController : CustomControllerBase
 	[Route("phiApi/[controller]/GetNewQRCode")]
 	[ProducesResponseType<Response<CompleteQRCodeData>>(StatusCodes.Status200OK)]
 	[ProducesErrorResponseType(typeof(Response<ErrorData>))]
-	public async Task<IActionResult> GetNewQRCode(bool useChinaEndpoint)
+	public async Task<IActionResult> GetNewQRCode()
 	{
 		try
 		{
@@ -41,7 +41,7 @@ public class LoginQrCodeController : CustomControllerBase
 	[Route("phiApi/[controller]/CheckQRCode")]
 	[ProducesResponseType<Response<TapTapTokenData>>(StatusCodes.Status200OK)]
 	[ProducesErrorResponseType(typeof(Response<ErrorData>))]
-	public async Task<IActionResult> CheckQRCode(bool useChinaEndpoint, [FromBody] NoRead<CompleteQRCodeData> _)
+	public async Task<IActionResult> CheckQRCode([FromBody] NoRead<CompleteQRCodeData> _)
 	{
 		(CompleteQRCodeData? result, IActionResult? error) = await this.ReadRequestBodyAs<CompleteQRCodeData>();
 		if (error is not null)
@@ -71,7 +71,7 @@ public class LoginQrCodeController : CustomControllerBase
 	[Route("phiApi/[controller]/GetTapTapProfile")]
 	[ProducesResponseType<Response<TapTapProfileData>>(StatusCodes.Status200OK)]
 	[ProducesErrorResponseType(typeof(Response<ErrorData>))]
-	public async Task<IActionResult> GetTapTapProfile(bool useChinaEndpoint, [FromBody] NoRead<TapTapTokenData> _)
+	public async Task<IActionResult> GetTapTapProfile([FromBody] NoRead<TapTapTokenData> _)
 	{
 		(TapTapTokenData result, IActionResult? error) = await this.ReadRequestBodyAs<TapTapTokenData>();
 		if (error is not null)
@@ -94,7 +94,7 @@ public class LoginQrCodeController : CustomControllerBase
 	[Route("phiApi/[controller]/GetPhigrosToken")]
 	[ProducesResponseType<Response<string>>(StatusCodes.Status200OK)]
 	[ProducesErrorResponseType(typeof(Response<ErrorData>))]
-	public async Task<IActionResult> GetPhigrosToken(bool useChinaEndpoint, [FromBody] NoRead<TapTapTokenData> _)
+	public async Task<IActionResult> GetPhigrosToken([FromBody] NoRead<TapTapTokenData> _)
 	{
 		(TapTapTokenData result, IActionResult? error) = await this.ReadRequestBodyAs<TapTapTokenData>();
 		if (error is not null)
