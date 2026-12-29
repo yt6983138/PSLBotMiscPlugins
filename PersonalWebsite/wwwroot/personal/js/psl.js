@@ -43,7 +43,6 @@ var cloudSaveApi = new PSL.CloudSaveApi(config);
 var localSaveApi = new PSL.LocalSaveApi(config);
 
 var globalToken = null;
-var globalIsInternational = false;
 var globalSaveIndex = 0;
 var globalSaveIndexData = null;
 var globalSaveRecords = null;
@@ -108,19 +107,18 @@ function DownloadFile(filename, content, contentType, bom) {
 }
 
 function CreateDefaultRequestParams(includeIndex = true) {
-    let obj = { body: globalToken, isInterational: globalIsInternational };
+    let obj = { body: globalToken };
     if (includeIndex) obj.index = globalSaveIndex;
 
     return obj;
 }
-async function FetchSaveIndexes(token = null, isInternational = false) {
+async function FetchSaveIndexes(token = null) {
     if (!token) {
         token = globalToken;
-        isInternational = globalIsInternational;
     }
 
     SetProgressBar(1, "Loading save indexes...")
-    let data = await cloudSaveApi.phiApiCloudSaveGetSaveIndexesPost({ body: token, isInternational: isInternational });
+    let data = await cloudSaveApi.phiApiCloudSaveGetSaveIndexesPost({ body: token });
     CompleteProgressBar("Loaded save indexes.");
     globalSaveIndexData = data.data;
     return data.data;
@@ -202,27 +200,28 @@ window.addEventListener('unhandledrejection', (event) => {
     HandleCommonError(event.reason);
 });
 
-function SaveToken(token, isInternational) {
-    globalIsInternational = isInternational;
+function SaveToken(token) {
     globalToken = token;
     if (document.getElementById("SaveToken").checked) {
         localStorage.setItem("Token", token);
-        localStorage.setItem("IsInternational", isInternational);
     }
 }
 function ClearToken() {
-    globalIsInternational = false;
     globalToken = null;
     localStorage.removeItem("Token");
     localStorage.removeItem("IsInternational");
 }
 function LoadToken() {
-    let token = localStorage.getItem("Token");
-    let isInternational = localStorage.getItem("IsInternational");
+    // Older versions of this page stored a region flag next to the token. A token saved with it set can no longer be used.
+    if (localStorage.getItem("IsInternational") === "true") {
+        ClearToken();
+        return false;
+    }
+    localStorage.removeItem("IsInternational");
 
-    if (token !== null && isInternational !== null) {
+    let token = localStorage.getItem("Token");
+    if (token !== null) {
         globalToken = token;
-        globalIsInternational = isInternational === "true";
         return true;
     }
 
@@ -272,7 +271,6 @@ async function UpdateScores() {
             "difficulty": Difficulty.EZ,
             "status": ScoreStatus.False
         },
-        "nameOrDefault": "",
         "name": "",
         "chartConstant": 0,
         "rks": 0
@@ -389,11 +387,9 @@ async function LoginManualNext(e) {
     let errorElement = document.getElementById("ManualLoginError");
     let tokenElement = document.getElementById("ManualLoginToken");
     let cancelElement = document.getElementById("ManualLoginCancel");
-    let isInternationalElement = document.getElementById("ManualLoginIsInternational");
 
     /** @type {string} */
     let token = tokenElement.value;
-    let isInternational = isInternationalElement.checked;
     if (token.length != 25) {
         errorElement.textContent = "Syntax Error: Token should have 25 characters."
         return;
@@ -405,13 +401,12 @@ async function LoginManualNext(e) {
 
     e.target.disabled = true;
     tokenElement.disabled = true;
-    isInternationalElement.disabled = true;
     cancelElement.disabled = true;
 
     try {
-        await FetchSaveIndexes(token, isInternational);
+        await FetchSaveIndexes(token);
 
-        SaveToken(token, isInternational);
+        SaveToken(token);
         document.getElementById("ManualLogin").style.display = "none";
         SetMiscDisabled(false);
 
@@ -421,12 +416,24 @@ async function LoginManualNext(e) {
     } finally {
         e.target.disabled = false;
         tokenElement.disabled = false;
-        isInternationalElement.disabled = false;
         cancelElement.disabled = false;
     }
 }
 
-let loginTapTapIntervalId = null;
+// The QR login attempt whose responses still count, holding its timer ids. Null if there is none.
+let loginTapTapAttempt = null;
+function EndLoginTapTap(keepView = false) {
+    if (loginTapTapAttempt) {
+        clearInterval(loginTapTapAttempt.pollIntervalId);
+        clearInterval(loginTapTapAttempt.infoIntervalId);
+        clearTimeout(loginTapTapAttempt.expireTimeoutId);
+        loginTapTapAttempt = null;
+    }
+    if (keepView) return;
+
+    document.getElementById("TapTapLoginInfoGroup").style.display = "none";
+    document.getElementById("TapTapLoginGenerate").disabled = false;
+}
 async function LoginTapTap(e) {
     DisableLoginRelatedThings();
     SetMiscDisabled(true);
@@ -435,29 +442,27 @@ async function LoginTapTap(e) {
 async function LoginTapTapCancel(e) {
     EnableLoginRelatedThings();
     document.getElementById("TapTapLogin").style.display = "none";
-    clearInterval(loginTapTapIntervalId);
+    EndLoginTapTap();
 }
 async function LoginTapTapGenerate(e) {
-    let isInternationalElement = document.getElementById("TapTapLoginIsInternational");
-    let generateElement = document.getElementById("TapTapLoginGenerate");
+    document.getElementById("TapTapLoginGenerate").disabled = true;
 
-    let SetDisabled = (disabled) => {
-        isInternationalElement.disabled = true;
-        generateElement.disabled = true;
-    }
-
-    let isInternational = isInternationalElement.checked;
-
-    SetDisabled(true); // why wont the intellisense work well bruh
+    let attempt = {};
+    loginTapTapAttempt = attempt;
 
     /** @type {PSL.CompleteQRCodeData} */
     let currentProceedingQrCode = null;
     try {
         SetProgressBar(1, "Generating login QRCode...");
-        currentProceedingQrCode = (await qrCodeApi.phiApiLoginQrCodeGetNewQRCodeGet({ useChinaEndpoint: !isInternational })).data;
+        currentProceedingQrCode = (await qrCodeApi.phiApiLoginQrCodeGetNewQRCodeGet()).data;
     } catch (error) {
-        SetDisabled(false);
+        if (loginTapTapAttempt !== attempt) return;
+        EndLoginTapTap();
         HandleCommonError(error);
+        return;
+    }
+    if (loginTapTapAttempt !== attempt) {
+        if (!loginTapTapAttempt) CompleteProgressBar("Login cancelled.");
         return;
     }
     CompleteProgressBar("Login QRCode generated.");
@@ -468,11 +473,8 @@ async function LoginTapTapGenerate(e) {
     let urlAltElement = document.getElementById("TapTapLoginInfoGroupURLAlternate");
     let infoElement = document.getElementById("TapTapLoginInfoGroupInfo");
 
-    if (!isInternational) {
-        urlAltElement.style.display = "inherit";
-        urlAltElement.href = currentProceedingQrCode.url.replace("https://accounts.taptap.cn/device", "https://taptap.yt6983138.top/begin");
-    }
-    else urlAltElement.style.display = "none";
+    urlAltElement.style.display = "inherit";
+    urlAltElement.href = currentProceedingQrCode.url.replace("https://accounts.taptap.cn/device", "https://taptap.yt6983138.top/begin");
 
     group.style.display = "inherit";
     urlElement.href = currentProceedingQrCode.url;
@@ -489,65 +491,65 @@ async function LoginTapTapGenerate(e) {
 
     let willExpireOn = Date.now() + currentProceedingQrCode.expiresInSeconds * 1000 - LESS_TIMEOUT;
 
-    let expireTimeoutId = null;
-    let infoIntervalId = setInterval(() => {
+    attempt.infoIntervalId = setInterval(() => {
         infoElement.textContent = `Expires in ${Math.floor((willExpireOn - Date.now()) / 1000).toString()} seconds`;
     }, 1000)
-    loginTapTapIntervalId = setInterval(async () => {
+    attempt.pollIntervalId = setInterval(async () => {
         /** @type {PSL.TapTapTokenData} */
         let checkedResult = null;
         try {
             let checkResult = await qrCodeApi.phiApiLoginQrCodeCheckQRCodePost({
-                noReadOfCompleteQRCodeData: currentProceedingQrCode,
-                useChinaEndpoint: !isInternational
+                noReadOfCompleteQRCodeData: currentProceedingQrCode
             });
+            if (loginTapTapAttempt !== attempt) return;
             if (!checkResult.success) {
                 console.log(checkResult);
                 return;
             }
             checkedResult = checkResult.data;
         } catch (error) {
+            if (loginTapTapAttempt !== attempt) return;
+            if (error.response?.status === 403) {
+                EndLoginTapTap();
+                alert("The login was denied.");
+                return;
+            }
             HandleCommonError(error);
             return;
         }
 
+        // Later polls of this attempt are ignored from here on; the QR code stays visible while the token is fetched.
+        EndLoginTapTap(true);
         SetProgressBar(1, "Fetching Phigros token...");
 
         let tokenResult = null;
         try {
             tokenResult = await qrCodeApi.phiApiLoginQrCodeGetPhigrosTokenPost({
-                noReadOfTapTapTokenData: checkedResult,
-                useChinaEndpoint: !isInternational
+                noReadOfTapTapTokenData: checkedResult
             });
         } catch (error) {
+            if (!loginTapTapAttempt) EndLoginTapTap();
             HandleCommonError(error);
             return;
         }
 
         CompleteProgressBar("Fetched Phigros token.");
 
-        SaveToken(tokenResult.data, isInternational);
-        clearInterval(loginTapTapIntervalId);
-        clearInterval(infoIntervalId);
-        clearTimeout(expireTimeoutId);
+        SaveToken(tokenResult.data);
+        EndLoginTapTap(); // also stops an attempt started after this one was cancelled
         document.getElementById("TapTapLogin").style.display = "none";
         SetMiscDisabled(false);
 
         await UpdateScores();
     }, currentProceedingQrCode.interval * 1000);
-    expireTimeoutId = setTimeout(() => {
-        clearInterval(loginTapTapIntervalId);
-        clearInterval(infoIntervalId);
-        SetDisabled(false);
-        group.style.display = "none";
-    }, currentProceedingQrCode.expiresInSeconds * 1000 - LESS_TIMEOUT);
+    attempt.expireTimeoutId = setTimeout(() => EndLoginTapTap(), currentProceedingQrCode.expiresInSeconds * 1000 - LESS_TIMEOUT);
 }
 
 function SeeMyToken(e) {
     let dialog = document.getElementById("SeeMyToken");
     let content = document.getElementById("SeeMyTokenContent");
 
-    content.innerHTML = `Token: <input readonly value="${globalToken}"/><br/><br/>Is international: <input readonly value="${globalIsInternational}"/>`;
+    content.innerHTML = `Token: <input readonly value="${globalToken}"/>`;
     dialog.style.display = "inherit";
 }
 function SeeMyTokenClose(e) {
