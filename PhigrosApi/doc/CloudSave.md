@@ -1,7 +1,5 @@
 # POST /phiApi/CloudSave/GetSaveIndexes
 ## Requirements
-### Query
-isInternational=[true/false], depends on player save server location.
 ### Headers
 Content-Type: text/plain
 ### Body
@@ -46,7 +44,6 @@ User's phigros token.
 # POST /phiApi/CloudSave/GetSaveData
 ## Requirements
 ### Query
-isInternational=[true/false], depends on player save server location. <br/>
 index=[0..], this option is the index got from POST /api/CloudSave/GetSaveIndexes. 0 is always latest and the default value.
 ### Headers
 Content-Type: text/plain
@@ -65,17 +62,18 @@ User's phigros token.
   "success": true,
   "data": {
     "progress": {
-      "version": 4,
+      "version": 6,
       "isFirstRun": true,
       "legacyChapterFinished": false,
       "alreadyShowCollectionTip": true,
       "alreadyShowAutoUnlockINTip": false,
-      "completed": "",
+      "gameCompleted": "",
       "songUpdateInfo": 4,
       "challengeModeRank": {
+        "rawCode": 0,
         "rank": 0,
         "level": 0,
-        "done": false
+        "hasEverDone": false
       },
       "money": {
         "kiB": 0,
@@ -91,12 +89,22 @@ User's phigros token.
       "node2": {
         "randomVersionUnlocked": 0,
         "node3": {
-          "chapter8UnlockBegin": false,
-          "chapter8UnlockSecondPhase": false,
-          "chapter8Passed": false,
+          "chapter8UnlockFlag": 0,
           "chapter8SongUnlockFlag": 0,
           "node4": {
-            "flagOfSongRecordKeyTakumi": 0
+            "flagOfSongRecordKeyTakumi": 0,
+            "node5": {
+              "chapter9UnlockFlag": 0,
+              "chapter9SongUnlockFlag": 0,
+              "chapter9SecretChallengeLifeTier": 0,
+              "chapter9SecretChallengeSelectedLifeTier": 0,
+              "chapter9SecretPassword": "0",
+              "node6": {
+                "chapter9Phase2SongUnlockFlag": 0,
+                "chapter9Phase2UnlockFlag": 0,
+                "chapter9Phase2Step": 0
+              }
+            }
           }
         }
       }
@@ -122,35 +130,44 @@ User's phigros token.
       "avatarId": "Introduction",
       "backgroundId": "Introduction"
     },
-    "userInfo": {
+    "playerInfo": {
       "nickName": "static_void3",
       "userName": "2qpwxg81m3uxku0q94tp9vzlo",
+      "objectId": "[Redacted]",
       "creationTime": "2025-07-13T01:28:09.067Z",
       "modificationTime": "2025-07-16T07:26:42.298Z"
     },
     "summary": {
       "saveVersion": 6,
       "gameVersion": 129,
+      "rks": 0,
       "challenge": {
+        "rawCode": 0,
         "rank": 0,
         "level": 0,
-        "done": false
+        "hasEverDone": false
       },
-      "avatar": "\u0000",
-      "clears": [
-        0,
-        0,
-        0,
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
-      ]
+      "avatar": "Introduction",
+      "ezPlayRecord": {
+        "clearedCount": 0,
+        "fullComboCount": 0,
+        "phiCount": 0
+      },
+      "hdPlayRecord": {
+        "clearedCount": 1,
+        "fullComboCount": 0,
+        "phiCount": 0
+      },
+      "inPlayRecord": {
+        "clearedCount": 0,
+        "fullComboCount": 0,
+        "phiCount": 0
+      },
+      "atPlayRecord": {
+        "clearedCount": 0,
+        "fullComboCount": 0,
+        "phiCount": 0
+      }
     }
   }
 }
@@ -175,7 +192,6 @@ User's phigros token.
 # POST /phiApi/CloudSave/GetRecords
 ## Requirements
 ### Query
-isInternational=[true/false], depends on player save server location. <br/>
 index=[0..], this option is the index got from POST /api/CloudSave/GetSaveIndexes. 0 is always latest and the default value.
 ### Headers
 Content-Type: text/plain
@@ -192,22 +208,22 @@ User's phigros token.
 <
 {
   "success": true,
-  "data": {
-    "version": 1,
-    "records": [
-      {
+  "data": [
+    {
+      "score": {
         "score": 882009,
         "accuracy": 95.31896209716797,
-        "chartConstant": 11.5,
         "id": "ENERGYSYNERGYMATRIX.Tanchiky",
         "difficulty": 1,
-        "status": 5,
-        "rks": 9.231908692749615
+        "isFc": false,
+        "status": 5
       },
-      ...
-    ],
-    "summary": "BgAA1I6dPoEBAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAA=="
-  }
+      "chartConstant": 11.5,
+      "name": "ENERGY SYNERGY MATRIX",
+      "rks": 9.231908692749615
+    },
+    ...
+  ]
 }
 ```
 ### Failure
@@ -230,7 +246,6 @@ User's phigros token.
 # POST /phiApi/CloudSave/GetDecryptedZip
 ## Requirements
 ### Query
-isInternational=[true/false], depends on player save server location. <br/>
 index=[0..], this option is the index got from POST /api/CloudSave/GetSaveIndexes. 0 is always latest and the default value.
 ### Headers
 Content-Type: text/plain

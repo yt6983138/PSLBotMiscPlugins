@@ -6,7 +6,7 @@
 
 Name | Type
 ------------ | -------------
-`deviceID` | string
+`deviceId` | string
 `deviceCode` | string
 `expiresInSeconds` | [PhiApiCloudSaveGetSaveDataPostIndexParameter](PhiApiCloudSaveGetSaveDataPostIndexParameter.md)
 `url` | string
@@ -19,7 +19,7 @@ import type { CompleteQRCodeData } from ''
 
 // TODO: Update the object below with actual values
 const example = {
-  "deviceID": null,
+  "deviceId": null,
   "deviceCode": null,
   "expiresInSeconds": null,
   "url": null,

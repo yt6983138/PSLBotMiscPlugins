@@ -7,9 +7,8 @@
 Name | Type
 ------------ | -------------
 `score` | [SongScore](SongScore.md)
-`nameOrDefault` | string
-`name` | string
 `chartConstant` | [CompleteScoreChartConstant](CompleteScoreChartConstant.md)
+`name` | string
 `rks` | [CompleteScoreRks](CompleteScoreRks.md)
 
 ## Example
@@ -20,9 +19,8 @@ import type { CompleteScore } from ''
 // TODO: Update the object below with actual values
 const example = {
   "score": null,
-  "nameOrDefault": null,
-  "name": null,
   "chartConstant": null,
+  "name": null,
   "rks": null,
 } satisfies CompleteScore
 

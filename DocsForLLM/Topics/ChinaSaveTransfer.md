@@ -5,11 +5,11 @@ This guide describes the current source implementation and reconciles the owner'
 ## Surface and dependencies
 
 - [`SaveArchiveProgram/TransferToChinaCommand.cs`](../../SaveArchiveProgram/TransferToChinaCommand.cs) adds the global `/transfer-to-china` command to the existing `SaveArchiveProgram` plugin.
-- The project references the private `PhigrosLibraryCSharp.Modification` package at version `1.1.0`. The public command calls its upload API directly; the package source and upload mechanics remain outside this repository and must not be copied into public documentation.
-- That package's dependency metadata requires `PhigrosLibraryCSharp` `5.2.0` or later; Core's central package management declares `5.2.1`. This is a dependency/deployment fact, not a claimed restore or build failure. No dependency resolution was executed during this review.
+- The project references the private `PhigrosLibraryCSharp.Modification` package at version `2.0.1`. The public command calls its upload API directly; the package source and upload mechanics remain outside this repository and must not be copied into public documentation.
+- That package's dependency metadata requires `PhigrosLibraryCSharp` `6.0.0`, the version Core's central package management declares.
 - Core's `AccountCommand.ListenQrCodeChange` (moved from the removed `LoginCommand`, ADR 0005) returns the acquired token without changing the bot binding. The ordinary `/account register qrcode` callback still performs the binding update after polling.
 - Framework commands expose the protected `CreateComponentId(payload)` helper. The transfer command handles its own routed buttons through `HandleInteraction`.
-- `SaveArchiveProgramPlugin.Load` still registers only the existing `SaveArchiveService`. There is no transfer session/service registration.
+- `SaveArchiveProgramPlugin.Load` registers no services, so there is no transfer session/service registration.
 - `ArchiveProgramRunHelper` is a development launcher that stages this plugin before delegating to `CoreRunHelper`. It is not a production deployment procedure and must not be run for validation.
 
 ## Command and current flow
@@ -24,8 +24,8 @@ The command inherits `CommandBase` and overrides `MasterConstraints` to the regi
 
 ### Source eligibility and archive boundary
 
-- `RootCallback` admits a user only when `./ArchiveProgram/{DiscordUserId}` (`SaveArchiveService.ArchiveProgramDir`) exists; otherwise it replies that there is no archived save. There is no check of the user's current binding or region. The owner confirmed that legacy archives are handled by manual cleanup; automatic per-save region classification is not the selected boundary for this implementation.
-- Nothing in `SaveArchiveProgram` currently creates new archives for users (no enrollment command); `SaveArchiveService` and its archive writer remain in the project. Only already-existing archive directories can be transferred.
+- `RootCallback` admits a user only when `./ArchiveProgram/{DiscordUserId}` (`LocalSaveArchiveProvider.ArchiveProgramDir`) exists; otherwise it replies that there is no archived save. There is no check of the user's current binding or region. The owner confirmed that legacy archives are handled by manual cleanup; automatic per-save region classification is not the selected boundary for this implementation.
+- Nothing in `SaveArchiveProgram` creates new archives: there is no enrollment command and no archive writer. Only already-existing archive directories can be transferred. The archive directory constant and the `ArchivedInfo` manifest record are in [`LocalSaveArchiveProvider.cs`](../../SaveArchiveProgram/LocalSaveArchiveProvider.cs).
 - This review did not inspect or clean real archives. Directory existence is the implemented admission check, not proof that manual legacy cleanup has been completed or that every referenced archive file is usable.
 
 ### Source
@@ -38,11 +38,11 @@ The command inherits `CommandBase` and overrides `MasterConstraints` to the regi
 ### China destination authentication
 
 - If `account_token` is supplied, the command treats it as a China token and fetches player information.
-- Otherwise it shows a **Begin QR Code Login** button, requests a TapTap China QR code, and reuses Core's localized login-begin and login-timeout messages. QR polling stops 15 seconds before the provider's stated expiry.
+- Otherwise it shows a **Begin QR Code Login** button, requests a TapTap China QR code, and reuses Core's localized login-begin and login-timeout messages. QR polling stops 15 seconds before the provider's stated expiry. A denied login ends polling at once with Core's localized denial reply (`AccountRegisterQrCodeDenied`).
 - Authentication is kept separate from the existing bot binding. The command displays the destination nickname and creation time before showing a danger-styled **Proceed** button.
 - The remaining transfer text and controls are currently plain English. No transfer-specific localization keys were added.
 - The auth choice is the optional slash token versus the QR-start button; there is no auth select menu, modal, or create-account control.
-- **Owner-confirmed QR behavior:** login requires an existing initialized China account and cannot create one. Source shows China QR acquisition and reuse of `AccountCommand.ListenQrCodeChange`; the former Core `LoginCommand.cs` (login now in `AccountCommand`) delegated authentication to the library. The earlier account-creation warning inferred from an optional API flag is withdrawn: that signature alone does not establish account-creation behavior. No private authentication implementation or live login was inspected to replace the owner's confirmation.
+- **Owner-confirmed QR behavior:** login requires an existing initialized China account and cannot create one. Source shows China QR acquisition and reuse of `AccountCommand.ListenQrCodeChange`; the former Core `LoginCommand.cs` (login now in `AccountCommand`) delegated authentication to the library. No private authentication implementation or live login was inspected to replace the owner's confirmation.
 
 ### Replacement, completion, and binding
 
@@ -53,10 +53,10 @@ With no destination saves, the command uploads the source as a new save. With ex
 After the upload calls return without throwing, the command reports **Transfer complete!**, asks the user to check the destination, and displays the destination token in a Discord spoiler. It does **not** read back the result or change the bot binding. There is no in-command switch control: the completion text suggests a separate `/account register token` action. The full default-English China invocation is:
 
 ```text
-/account register token token:<destination token> is_international:false
+/account register token token:<destination token>
 ```
 
-That separate command checks that it can fetch the China save and replaces the registered `UserData` using its own normal behavior; it does not compare the save with this transfer's source. It is not a transfer-specific verified-success switch and does not preserve all existing binding preferences. The absence of automatic read-back is a source observation, separate from the owner's accepted generic error-handling policy; it is not authorization to add another verification/binding workflow now.
+That separate command checks that it can fetch the China save and then activates that binding using its own normal behavior (an existing registration keeps its preferences and local collection); it does not compare the save with this transfer's source. It is not a transfer-specific verified-success switch. The absence of automatic read-back is a source observation, separate from the owner's accepted generic error-handling policy; it is not authorization to add another verification/binding workflow now.
 
 **Owner-confirmed cancellation UX:** dismiss or ignore the ephemeral prompt, or leave Proceed unclicked. A dedicated Cancel button is not required. This abandons the pending user decision; dismissing a message does not stop a QR poll or upload callback that has already started. No cancellation service or extra control is part of this workflow.
 
@@ -89,17 +89,17 @@ The action choice travels in the payload's `NextOperation` field rather than as 
 
 These are native helper/callback semantics, not a request to add a generic session store, persistence, locks, or timers. No ownership or atomic-guard code was added.
 
-Framework routing makes controls process-local, so visible controls expire after a bot restart. `Upload` opens and disposes a database requester locally only to load the clicker's `UserData` (used for the archive directory); it does not retain a DbContext. QR data and polling are callback-local and awaited. No transfer timer, lock, retained per-user dictionary, `UserData.ShallowCopy`, or cached `SaveCache` mutation is used. The existing archiver's queue, consent dictionary, and processing loop are separate from transfer state.
+Framework routing makes controls process-local, so visible controls expire after a bot restart. `Upload` opens and disposes a database requester locally only to load the clicker's `UserData` (used for the archive directory); it does not retain a DbContext. QR data and polling are callback-local and awaited. No transfer timer, lock, retained per-user dictionary, `UserData.ShallowCopy`, or cached `SaveCache` mutation is used.
 
 The command-local design is substantially simpler than the historical session/service proposal. The complete routed ID must still fit Discord's 100-character limit; explaining its contents or click concurrency does not authorize reinstating the old scaffold.
 
 ## Accepted error policy and observable limits
 
-**Owner-confirmed policy:** upload errors may propagate to the existing generic handlers. Apart from initial eligibility checks and the QR timeout reply, authentication, empty-save, archive-read, and upload exceptions use those handlers. Slash failures use the slash error path; component failures reach Core's `OnComponentInteractionError` (`PSLPlugin.CommandResolveService_OnComponentInteractionError`). After deferral its response is an ephemeral follow-up. This is intentional, not an unresolved requirement for custom error states, recovery services, or enterprise retries.
+**Owner-confirmed policy:** upload errors may propagate to the existing generic handlers. Apart from initial eligibility checks and the QR timeout and denial replies, authentication, empty-save, archive-read, and upload exceptions use those handlers. Slash failures use the slash error path; component failures reach Core's `OnComponentInteractionError` (`PSLPlugin.CommandResolveService_OnComponentInteractionError`). After deferral its response is an ephemeral follow-up. This is intentional, not an unresolved requirement for custom error states, recovery services, or enterprise retries.
 
 - **Completion meaning:** `Upload` awaits the upload calls and then reports completion. There is no automatic destination read-back/comparison. That remains a factual limitation separate from generic error routing; this review does not approve adding a verification workflow. ADR 0003's verified-success requirement for any transfer-owned binding switch remains distinct, and this command performs no such switch.
 - **Resource selection:** `Upload` selects the destination and source at action time. The payload does not pin those objects, so a newer archive or changed first destination save can change the data used between prompts. This is current behavior, not an approved session/snapshot framework proposal.
-- **Archive usability:** `Upload` assumes a manifest, SaveInfo result, GameFile, and corresponding ZIP. Missing entries/files, or an archive directory without a manifest, raise exceptions through the accepted generic handler. The archiver can retain a manifest after a failed ZIP download (`SaveArchiveService.Archive`); the reader does not verify filename hashes.
+- **Archive usability:** `Upload` assumes a manifest, SaveInfo result, GameFile, and corresponding ZIP. Missing entries/files, or an archive directory without a manifest, raise exceptions through the accepted generic handler. The removed archive writer could keep a manifest after a failed ZIP download, so an old archive can lack a ZIP; the reader does not verify filename hashes.
 
 ## Refactor items
 
@@ -109,7 +109,7 @@ The reused QR localization/model naming mismatch (`QRCodeDataModel` exposes `Url
 
 ## Deployment notes
 
-- Restore and deployment must have authorized access to `PhigrosLibraryCSharp.Modification` `1.1.0` and must deploy its runtime assembly with the plugin's dependencies. The repository contains no NuGet source configuration for that private package.
+- Restore and deployment must have authorized access to `PhigrosLibraryCSharp.Modification` `2.0.1` and must deploy its runtime assembly with the plugin's dependencies. The repository contains no NuGet source configuration for that private package.
 - Preserve the working-directory-relative `ArchiveProgram` tree and grant the bot process the existing read/write access it needs. Do not inspect, publish, or copy real archives during validation.
 - Routed controls do not survive a process restart; users must rerun the command.
 - Transfer depends only on a complete usable local archive; it does not call the international cloud service.

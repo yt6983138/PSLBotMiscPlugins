@@ -16,9 +16,7 @@ public record class SaveData(GameProgress Progress, GameSettings Settings, GameU
 [ApiExplorerSettings(GroupName = PhigrosApiPlugin.GroupName)]
 public class CloudSaveController : CustomControllerBase
 {
-	private record struct SaveTokenInfo(string Token, bool IsInternational);
-
-	private static readonly ConcurrentDictionary<SaveTokenInfo, byte> _knownValidTokens = new();
+	private static readonly ConcurrentDictionary<string, byte> _knownValidTokens = new();
 
 	private PhigrosService _phigrosData;
 
@@ -28,7 +26,7 @@ public class CloudSaveController : CustomControllerBase
 		this._phigrosData = data;
 	}
 
-	private async Task<(IActionResult?, Save?)> GetSaveAndHandleError(string token, bool isInternational)
+	private async Task<(IActionResult?, Save?)> GetSaveAndHandleError(string token)
 	{
 		if (string.IsNullOrWhiteSpace(token))
 			return (this.Error("Token is empty or whitespace.", code: ErrorCode.PhigrosTokenError), null);
@@ -36,17 +34,15 @@ public class CloudSaveController : CustomControllerBase
 		Save save;
 		try
 		{
-			SaveTokenInfo info = new(token, isInternational);
-
-			if (_knownValidTokens.ContainsKey(info))
+			if (_knownValidTokens.ContainsKey(token))
 			{
-				save = new Save(token, isInternational);
+				save = new Save(token);
 			}
 			else
 			{
-				save = new Save(token, isInternational);
+				save = new Save(token);
 				await save.GetPlayerInfoAsync();
-				_knownValidTokens[info] = 0;
+				_knownValidTokens[token] = 0;
 			}
 		}
 		catch (ArgumentException argEx)
@@ -70,9 +66,9 @@ public class CloudSaveController : CustomControllerBase
 	[ProducesResponseType<Response<List<SaveTimeIndex>>>(StatusCodes.Status200OK)]
 	[ProducesErrorResponseType(typeof(Response<ErrorData>))]
 	[Consumes(MediaTypeNames.Text.Plain)]
-	public async Task<IActionResult> GetSaveIndexes(bool isInternational, [FromBody] string token)
+	public async Task<IActionResult> GetSaveIndexes([FromBody] string token)
 	{
-		(IActionResult? action, Save? save) = await this.GetSaveAndHandleError(token, isInternational);
+		(IActionResult? action, Save? save) = await this.GetSaveAndHandleError(token);
 		if (save is null)
 			return action!;
 
@@ -101,9 +97,9 @@ public class CloudSaveController : CustomControllerBase
 	[ProducesResponseType<Response<SaveData>>(StatusCodes.Status200OK)]
 	[ProducesErrorResponseType(typeof(Response<ErrorData>))]
 	[Consumes(MediaTypeNames.Text.Plain)]
-	public async Task<IActionResult> GetSaveData(int index, bool isInternational, [FromBody] string token)
+	public async Task<IActionResult> GetSaveData(int index, [FromBody] string token)
 	{
-		(IActionResult? action, Save? save) = await this.GetSaveAndHandleError(token, isInternational);
+		(IActionResult? action, Save? save) = await this.GetSaveAndHandleError(token);
 		if (save is null)
 			return action!;
 
@@ -139,9 +135,9 @@ public class CloudSaveController : CustomControllerBase
 	[ProducesResponseType<FileResult>(StatusCodes.Status200OK, MediaTypeNames.Application.Zip)]
 	[ProducesErrorResponseType(typeof(Response<ErrorData>))]
 	[Consumes(MediaTypeNames.Text.Plain)]
-	public async Task<IActionResult> GetDecryptedZip(int index, bool isInternational, [FromBody] string token)
+	public async Task<IActionResult> GetDecryptedZip(int index, [FromBody] string token)
 	{
-		(IActionResult? action, Save? save) = await this.GetSaveAndHandleError(token, isInternational);
+		(IActionResult? action, Save? save) = await this.GetSaveAndHandleError(token);
 		if (save is null)
 			return action!;
 
@@ -161,7 +157,7 @@ public class CloudSaveController : CustomControllerBase
 				byte[] raw = new byte[entry.Length];
 				entryStream.ReadExactly(raw);
 
-				byte[] decrypted = await save.Decrypt(raw[1..]);
+				byte[] decrypted = await save.DecryptAsync(raw[1..]);
 				newEntryStream.Write(decrypted);
 			}
 			newZip.Dispose();
@@ -184,9 +180,9 @@ public class CloudSaveController : CustomControllerBase
 	[ProducesResponseType<Response<List<CompleteScore>>>(StatusCodes.Status200OK)]
 	[ProducesErrorResponseType(typeof(Response<ErrorData>))]
 	[Consumes(MediaTypeNames.Text.Plain)]
-	public async Task<IActionResult> GetRecords(int index, bool isInternational, [FromBody] string token)
+	public async Task<IActionResult> GetRecords(int index, [FromBody] string token)
 	{
-		(IActionResult? action, Save? save) = await this.GetSaveAndHandleError(token, isInternational);
+		(IActionResult? action, Save? save) = await this.GetSaveAndHandleError(token);
 		if (save is null)
 			return action!;
 

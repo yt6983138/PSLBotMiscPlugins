@@ -10,6 +10,7 @@ Name | Type
 `accuracy` | [CompleteScoreChartConstant](CompleteScoreChartConstant.md)
 `id` | string
 `difficulty` | number
+`isFc` | boolean
 `status` | number
 
 ## Example
@@ -23,6 +24,7 @@ const example = {
   "accuracy": null,
   "id": null,
   "difficulty": null,
+  "isFc": null,
   "status": null,
 } satisfies SongScore
 

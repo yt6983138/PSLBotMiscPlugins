@@ -1,6 +1,6 @@
 # LocalSaveApi
 
-All URIs are relative to *http://localhost:5000*
+All URIs are relative to *http://192.168.1.103:5043*
 
 | Method | HTTP request | Description |
 |------------- | ------------- | -------------|

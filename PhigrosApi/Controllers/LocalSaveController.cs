@@ -20,7 +20,7 @@ public class LocalSaveController : CustomControllerBase
 		string decrypted;
 		try
 		{
-			decrypted = LocalSave.DecryptLocalSaveStringNew(System.Net.WebUtility.UrlDecode(data));
+			decrypted = LocalSaveHelper.DecryptLocalSaveStringNew(System.Net.WebUtility.UrlDecode(data));
 		}
 		catch
 		{

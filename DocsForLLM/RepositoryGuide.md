@@ -42,7 +42,7 @@ Prefer the checked-out source and project files over outdated documentation or e
 | `MinimalDependency/` | Minimal token/configuration and Discord logging plugin for framework-only use, without Core business services. |
 | `VerifierAndBanner/` | Server verification, role assignment, and anti-raid bans; requests the MessageContent gateway intent. Depends on Framework only. |
 | `MigratorPlugin/` | Alias-data migration attached to initialization. Its copied plugin metadata does not describe its actual behavior. Never execute it. |
-| `SaveArchiveProgram/` | `SaveArchiveService` (the archive storage location and format used by `TransferToChinaCommand` and `LocalSaveArchiveProvider`; its consent and queue members `TryAgreeTerms` and `EnqueueArchive` are unused leftovers since `/archive-save` was removed), `/transfer-to-china` (`TransferToChinaCommand`), and `/local-import-archive` (`LocalImportArchiveCommand`, `LocalSaveArchiveProvider`). Depends on Core and the private upload package; see [ChinaSaveTransfer.md](Topics/ChinaSaveTransfer.md). |
+| `SaveArchiveProgram/` | `/transfer-to-china` (`TransferToChinaCommand`) and `/local-import-archive` (`LocalImportArchiveCommand`, `LocalSaveArchiveProvider`), which read existing save archives; `LocalSaveArchiveProvider.cs` also defines the archive location and manifest record. Nothing creates new archives. Depends on Core and the private upload package; see [ChinaSaveTransfer.md](Topics/ChinaSaveTransfer.md). |
 | `AdminHelperRunHelper/`, `PhigrosApiRunHelper/`, `PersonalWebsiteRunHelper/`, `ArchiveProgramRunHelper/` | Launchers that stage plugin DLLs and chain into CoreRunHelper. Never run them. |
 
 ## Build checks
@@ -99,7 +99,7 @@ References: `PSLDiscordBotBase/PSLDiscordBot.Framework/CommandBase/`, `PSLDiscor
 - `PhigrosLoginHost` uses snake_case for TapTap compatibility; do not impose the API's camelCase rules on the proxy.
 - Existing admin/website endpoints perform their own credential checks. Framework endpoint mapping permits anonymous access; do not assume ASP.NET authorization replaces those checks.
 - Client APIs/models/runtime and their docs carry generator headers. Do not hand-edit generated artifacts for an unrelated change or blindly overwrite them during regeneration. Preserve the checked-in `...RequestOpts` helpers exposed by client APIs.
-- `PhigrosApi.Client.Javascript/generate.cmd` consumes a live localhost OpenAPI endpoint. Never start the API to run it. If regeneration is needed, ask for a saved schema and preserve existing client customizations; ordinary builds only compile the checked-in client.
+- `PhigrosApi.Client.Javascript/generate.cmd` takes the OpenAPI schema as its first argument (`generate.cmd <schema URL or file>`). A path containing spaces does not work, even when quoted, because the generator CLI re-splits its arguments. Never start the API to obtain a schema. If regeneration is needed, ask the owner for a saved schema and preserve existing client customizations; ordinary builds only compile the checked-in client.
 - Blog Markdown in `PersonalWebsite/Blogs/` has matching `.summary.json` metadata. Keep these paired when changing blog content.
 - Requester per operation and the explicit `SaveChangesAsync` save contract: [Developing.md](../PSLDiscordBotBase/Documentation/Developing.md#the-inheritance-pattern).
 - Preserve consent, TOS, visibility, and admin safeguards around user tokens, reports, saves, and archives. Do not modify runtime databases, archives, or backup files as part of build validation.

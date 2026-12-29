@@ -1,4 +1,3 @@
-.openapi-generator-ignore
 apis/CloudSaveApi.ts
 apis/LocalSaveApi.ts
 apis/LoginQrCodeApi.ts
@@ -17,6 +16,8 @@ docs/GameProgress.md
 docs/GameProgressNodeVersion2.md
 docs/GameProgressNodeVersion3.md
 docs/GameProgressNodeVersion4.md
+docs/GameProgressNodeVersion5.md
+docs/GameProgressNodeVersion6.md
 docs/GameSettings.md
 docs/GameUserInfo.md
 docs/LocalSaveApi.md
@@ -57,6 +58,8 @@ models/GameProgress.ts
 models/GameProgressNodeVersion2.ts
 models/GameProgressNodeVersion3.ts
 models/GameProgressNodeVersion4.ts
+models/GameProgressNodeVersion5.ts
+models/GameProgressNodeVersion6.ts
 models/GameSettings.ts
 models/GameUserInfo.ts
 models/Money.ts

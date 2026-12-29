@@ -13,6 +13,8 @@ export * from './GameProgress';
 export * from './GameProgressNodeVersion2';
 export * from './GameProgressNodeVersion3';
 export * from './GameProgressNodeVersion4';
+export * from './GameProgressNodeVersion5';
+export * from './GameProgressNodeVersion6';
 export * from './GameSettings';
 export * from './GameUserInfo';
 export * from './Money';

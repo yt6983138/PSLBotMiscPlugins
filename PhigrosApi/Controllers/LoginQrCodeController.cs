@@ -14,11 +14,11 @@ public class LoginQrCodeController : CustomControllerBase
 	[Route("phiApi/[controller]/GetNewQRCode")]
 	[ProducesResponseType<Response<CompleteQRCodeData>>(StatusCodes.Status200OK)]
 	[ProducesErrorResponseType(typeof(Response<ErrorData>))]
-	public async Task<IActionResult> GetNewQRCode(bool useChinaEndpoint)
+	public async Task<IActionResult> GetNewQRCode()
 	{
 		try
 		{
-			CompleteQRCodeData qrcode = await TapTapHelper.RequestLoginQrCode(useChinaEndpoint: useChinaEndpoint);
+			CompleteQRCodeData qrcode = await TapTapHelper.RequestLoginQRCodeAsync();
 			this._logger.LogDebug("{ip} requested a login QrCode. Url: {url}", this.IP, qrcode.Url);
 
 			// for some reason they now respond with interval of 1 (it was 3), and if clients check the qrcode at the interval of 1
@@ -41,7 +41,7 @@ public class LoginQrCodeController : CustomControllerBase
 	[Route("phiApi/[controller]/CheckQRCode")]
 	[ProducesResponseType<Response<TapTapTokenData>>(StatusCodes.Status200OK)]
 	[ProducesErrorResponseType(typeof(Response<ErrorData>))]
-	public async Task<IActionResult> CheckQRCode(bool useChinaEndpoint, [FromBody] NoRead<CompleteQRCodeData> _)
+	public async Task<IActionResult> CheckQRCode([FromBody] NoRead<CompleteQRCodeData> _)
 	{
 		(CompleteQRCodeData? result, IActionResult? error) = await this.ReadRequestBodyAs<CompleteQRCodeData>();
 		if (error is not null)
@@ -50,7 +50,11 @@ public class LoginQrCodeController : CustomControllerBase
 		TapTapTokenData? token;
 		try
 		{
-			token = await TapTapHelper.CheckQRCodeResult(result, useChinaEndpoint);
+			token = await TapTapHelper.CheckQRCodeResultAsync(result);
+		}
+		catch (RequestException ex) when (ex.Failing == RequestException.FailingType.Denied)
+		{
+			return this.Error(ex, code: ErrorCode.LoginDenied);
 		}
 		catch (Exception ex)
 		{
@@ -67,7 +71,7 @@ public class LoginQrCodeController : CustomControllerBase
 	[Route("phiApi/[controller]/GetTapTapProfile")]
 	[ProducesResponseType<Response<TapTapProfileData>>(StatusCodes.Status200OK)]
 	[ProducesErrorResponseType(typeof(Response<ErrorData>))]
-	public async Task<IActionResult> GetTapTapProfile(bool useChinaEndpoint, [FromBody] NoRead<TapTapTokenData> _)
+	public async Task<IActionResult> GetTapTapProfile([FromBody] NoRead<TapTapTokenData> _)
 	{
 		(TapTapTokenData result, IActionResult? error) = await this.ReadRequestBodyAs<TapTapTokenData>();
 		if (error is not null)
@@ -76,7 +80,7 @@ public class LoginQrCodeController : CustomControllerBase
 		TapTapProfileData? profile;
 		try
 		{
-			profile = await TapTapHelper.GetProfile(result.Data, useChinaEndpoint: useChinaEndpoint);
+			profile = await TapTapHelper.GetProfileAsync(result.Data);
 		}
 		catch (Exception ex)
 		{
@@ -90,7 +94,7 @@ public class LoginQrCodeController : CustomControllerBase
 	[Route("phiApi/[controller]/GetPhigrosToken")]
 	[ProducesResponseType<Response<string>>(StatusCodes.Status200OK)]
 	[ProducesErrorResponseType(typeof(Response<ErrorData>))]
-	public async Task<IActionResult> GetPhigrosToken(bool useChinaEndpoint, [FromBody] NoRead<TapTapTokenData> _)
+	public async Task<IActionResult> GetPhigrosToken([FromBody] NoRead<TapTapTokenData> _)
 	{
 		(TapTapTokenData result, IActionResult? error) = await this.ReadRequestBodyAs<TapTapTokenData>();
 		if (error is not null)
@@ -99,7 +103,7 @@ public class LoginQrCodeController : CustomControllerBase
 		TapTapProfileData profile;
 		try
 		{
-			profile = await TapTapHelper.GetProfile(result.Data, useChinaEndpoint: useChinaEndpoint);
+			profile = await TapTapHelper.GetProfileAsync(result.Data);
 		}
 		catch (Exception ex)
 		{
@@ -108,7 +112,7 @@ public class LoginQrCodeController : CustomControllerBase
 		string token;
 		try
 		{
-			token = await LCHelper.LoginAndGetToken(new(profile.Data, result.Data), useChinaEndpoint);
+			token = await LCHelper.LoginAndGetTokenAsync(new(profile.Data, result.Data));
 		}
 		catch (Exception ex)
 		{
