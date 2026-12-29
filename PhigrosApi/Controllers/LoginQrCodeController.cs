@@ -52,6 +52,10 @@ public class LoginQrCodeController : CustomControllerBase
 		{
 			token = await TapTapHelper.CheckQRCodeResultAsync(result);
 		}
+		catch (RequestException ex) when (ex.Failing == RequestException.FailingType.Denied)
+		{
+			return this.Error(ex, code: ErrorCode.LoginDenied);
+		}
 		catch (Exception ex)
 		{
 			return this.Error(ex, code: ErrorCode.LoginOtherError);

@@ -120,7 +120,16 @@ public partial class TransferToChinaCommand : CommandBase
 
 	private async Task QRCodeLogin(CompleteQRCodeData qrCode, DateTime stopAt, IDiscordInteraction arg, Context context)
 	{
-		string? token = await AccountCommand.ListenQrCodeChange(qrCode, stopAt);
+		string? token;
+		try
+		{
+			token = await AccountCommand.ListenQrCodeChange(qrCode, stopAt);
+		}
+		catch (RequestException ex) when (ex.Failing == RequestException.FailingType.Denied)
+		{
+			await arg.QuickReply(this._localization[PSLAccountCommandKey.AccountRegisterQrCodeDenied]);
+			return;
+		}
 		if (token is null)
 		{
 			await arg.QuickReply(this._localization[PSLAccountCommandKey.AccountRegisterQrCodeTimedOut]);
