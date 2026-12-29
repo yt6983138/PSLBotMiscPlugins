@@ -1,6 +1,6 @@
 # CloudSaveApi
 
-All URIs are relative to *http://localhost:5000*
+All URIs are relative to *http://192.168.1.103:5043*
 
 | Method | HTTP request | Description |
 |------------- | ------------- | -------------|
@@ -13,7 +13,7 @@ All URIs are relative to *http://localhost:5000*
 
 ## phiApiCloudSaveGetDecryptedZipPost
 
-> FileResult phiApiCloudSaveGetDecryptedZipPost(body, index, isInternational)
+> FileResult phiApiCloudSaveGetDecryptedZipPost(body, index)
 
 
 
@@ -35,8 +35,6 @@ async function example() {
     body: body_example,
     // PhiApiCloudSaveGetSaveDataPostIndexParameter (optional)
     index: 56,
-    // boolean (optional)
-    isInternational: true,
   } satisfies PhiApiCloudSaveGetDecryptedZipPostRequest;
 
   try {
@@ -58,7 +56,6 @@ example().catch(console.error);
 |------------- | ------------- | ------------- | -------------|
 | **body** | `string` |  | |
 | **index** | [](.md) |  | [Optional] [Defaults to `undefined`] |
-| **isInternational** | `boolean` |  | [Optional] [Defaults to `undefined`] |
 
 ### Return type
 
@@ -84,7 +81,7 @@ No authorization required
 
 ## phiApiCloudSaveGetRecordsPost
 
-> ResponseOfListOfCompleteScore phiApiCloudSaveGetRecordsPost(body, index, isInternational)
+> ResponseOfListOfCompleteScore phiApiCloudSaveGetRecordsPost(body, index)
 
 
 
@@ -106,8 +103,6 @@ async function example() {
     body: body_example,
     // PhiApiCloudSaveGetSaveDataPostIndexParameter (optional)
     index: 56,
-    // boolean (optional)
-    isInternational: true,
   } satisfies PhiApiCloudSaveGetRecordsPostRequest;
 
   try {
@@ -129,7 +124,6 @@ example().catch(console.error);
 |------------- | ------------- | ------------- | -------------|
 | **body** | `string` |  | |
 | **index** | [](.md) |  | [Optional] [Defaults to `undefined`] |
-| **isInternational** | `boolean` |  | [Optional] [Defaults to `undefined`] |
 
 ### Return type
 
@@ -155,7 +149,7 @@ No authorization required
 
 ## phiApiCloudSaveGetSaveDataPost
 
-> ResponseOfSaveData phiApiCloudSaveGetSaveDataPost(body, index, isInternational)
+> ResponseOfSaveData phiApiCloudSaveGetSaveDataPost(body, index)
 
 
 
@@ -177,8 +171,6 @@ async function example() {
     body: body_example,
     // PhiApiCloudSaveGetSaveDataPostIndexParameter (optional)
     index: 56,
-    // boolean (optional)
-    isInternational: true,
   } satisfies PhiApiCloudSaveGetSaveDataPostRequest;
 
   try {
@@ -200,7 +192,6 @@ example().catch(console.error);
 |------------- | ------------- | ------------- | -------------|
 | **body** | `string` |  | |
 | **index** | [](.md) |  | [Optional] [Defaults to `undefined`] |
-| **isInternational** | `boolean` |  | [Optional] [Defaults to `undefined`] |
 
 ### Return type
 
@@ -226,7 +217,7 @@ No authorization required
 
 ## phiApiCloudSaveGetSaveIndexesPost
 
-> ResponseOfListOfSaveTimeIndex phiApiCloudSaveGetSaveIndexesPost(body, isInternational)
+> ResponseOfListOfSaveTimeIndex phiApiCloudSaveGetSaveIndexesPost(body)
 
 
 
@@ -246,8 +237,6 @@ async function example() {
   const body = {
     // string
     body: body_example,
-    // boolean (optional)
-    isInternational: true,
   } satisfies PhiApiCloudSaveGetSaveIndexesPostRequest;
 
   try {
@@ -268,7 +257,6 @@ example().catch(console.error);
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
 | **body** | `string` |  | |
-| **isInternational** | `boolean` |  | [Optional] [Defaults to `undefined`] |
 
 ### Return type
 

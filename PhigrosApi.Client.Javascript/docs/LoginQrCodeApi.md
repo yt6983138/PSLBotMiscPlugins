@@ -1,6 +1,6 @@
 # LoginQrCodeApi
 
-All URIs are relative to *http://localhost:5000*
+All URIs are relative to *http://192.168.1.103:5043*
 
 | Method | HTTP request | Description |
 |------------- | ------------- | -------------|
@@ -13,7 +13,7 @@ All URIs are relative to *http://localhost:5000*
 
 ## phiApiLoginQrCodeCheckQRCodePost
 
-> ResponseOfTapTapTokenData phiApiLoginQrCodeCheckQRCodePost(noReadOfCompleteQRCodeData, useChinaEndpoint)
+> ResponseOfTapTapTokenData phiApiLoginQrCodeCheckQRCodePost(noReadOfCompleteQRCodeData)
 
 
 
@@ -33,8 +33,6 @@ async function example() {
   const body = {
     // NoReadOfCompleteQRCodeData
     noReadOfCompleteQRCodeData: ...,
-    // boolean (optional)
-    useChinaEndpoint: true,
   } satisfies PhiApiLoginQrCodeCheckQRCodePostRequest;
 
   try {
@@ -55,7 +53,6 @@ example().catch(console.error);
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
 | **noReadOfCompleteQRCodeData** | [NoReadOfCompleteQRCodeData](NoReadOfCompleteQRCodeData.md) |  | |
-| **useChinaEndpoint** | `boolean` |  | [Optional] [Defaults to `undefined`] |
 
 ### Return type
 
@@ -81,7 +78,7 @@ No authorization required
 
 ## phiApiLoginQrCodeGetNewQRCodeGet
 
-> ResponseOfCompleteQRCodeData phiApiLoginQrCodeGetNewQRCodeGet(useChinaEndpoint)
+> ResponseOfCompleteQRCodeData phiApiLoginQrCodeGetNewQRCodeGet()
 
 
 
@@ -98,13 +95,8 @@ async function example() {
   console.log("🚀 Testing  SDK...");
   const api = new LoginQrCodeApi();
 
-  const body = {
-    // boolean (optional)
-    useChinaEndpoint: true,
-  } satisfies PhiApiLoginQrCodeGetNewQRCodeGetRequest;
-
   try {
-    const data = await api.phiApiLoginQrCodeGetNewQRCodeGet(body);
+    const data = await api.phiApiLoginQrCodeGetNewQRCodeGet();
     console.log(data);
   } catch (error) {
     console.error(error);
@@ -117,10 +109,7 @@ example().catch(console.error);
 
 ### Parameters
 
-
-| Name | Type | Description  | Notes |
-|------------- | ------------- | ------------- | -------------|
-| **useChinaEndpoint** | `boolean` |  | [Optional] [Defaults to `undefined`] |
+This endpoint does not need any parameter.
 
 ### Return type
 
@@ -146,7 +135,7 @@ No authorization required
 
 ## phiApiLoginQrCodeGetPhigrosTokenPost
 
-> ResponseOfstring phiApiLoginQrCodeGetPhigrosTokenPost(noReadOfTapTapTokenData, useChinaEndpoint)
+> ResponseOfstring phiApiLoginQrCodeGetPhigrosTokenPost(noReadOfTapTapTokenData)
 
 
 
@@ -166,8 +155,6 @@ async function example() {
   const body = {
     // NoReadOfTapTapTokenData
     noReadOfTapTapTokenData: ...,
-    // boolean (optional)
-    useChinaEndpoint: true,
   } satisfies PhiApiLoginQrCodeGetPhigrosTokenPostRequest;
 
   try {
@@ -188,7 +175,6 @@ example().catch(console.error);
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
 | **noReadOfTapTapTokenData** | [NoReadOfTapTapTokenData](NoReadOfTapTapTokenData.md) |  | |
-| **useChinaEndpoint** | `boolean` |  | [Optional] [Defaults to `undefined`] |
 
 ### Return type
 
@@ -214,7 +200,7 @@ No authorization required
 
 ## phiApiLoginQrCodeGetTapTapProfilePost
 
-> ResponseOfTapTapProfileData phiApiLoginQrCodeGetTapTapProfilePost(noReadOfTapTapTokenData, useChinaEndpoint)
+> ResponseOfTapTapProfileData phiApiLoginQrCodeGetTapTapProfilePost(noReadOfTapTapTokenData)
 
 
 
@@ -234,8 +220,6 @@ async function example() {
   const body = {
     // NoReadOfTapTapTokenData
     noReadOfTapTapTokenData: ...,
-    // boolean (optional)
-    useChinaEndpoint: true,
   } satisfies PhiApiLoginQrCodeGetTapTapProfilePostRequest;
 
   try {
@@ -256,7 +240,6 @@ example().catch(console.error);
 | Name | Type | Description  | Notes |
 |------------- | ------------- | ------------- | -------------|
 | **noReadOfTapTapTokenData** | [NoReadOfTapTapTokenData](NoReadOfTapTapTokenData.md) |  | |
-| **useChinaEndpoint** | `boolean` |  | [Optional] [Defaults to `undefined`] |
 
 ### Return type
 

@@ -7,6 +7,7 @@
 Name | Type
 ------------ | -------------
 `flagOfSongRecordKeyTakumi` | number
+`node5` | [GameProgressNodeVersion5](GameProgressNodeVersion5.md)
 
 ## Example
 
@@ -16,6 +17,7 @@ import type { GameProgressNodeVersion4 } from ''
 // TODO: Update the object below with actual values
 const example = {
   "flagOfSongRecordKeyTakumi": null,
+  "node5": null,
 } satisfies GameProgressNodeVersion4
 
 console.log(example)
