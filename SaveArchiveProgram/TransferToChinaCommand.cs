@@ -94,7 +94,7 @@ public partial class TransferToChinaCommand : CommandBase
 			return;
 		}
 
-		await this.LoginDone(new(optionalToken, false), arg, context);
+		await this.LoginDone(new(optionalToken), arg, context);
 	}
 
 	public override async Task HandleInteraction(SocketInteraction arg)
@@ -106,7 +106,7 @@ public partial class TransferToChinaCommand : CommandBase
 
 		if (componentId == ButtonOperation.QRCodeLogin)
 		{
-			CompleteQRCodeData qrCode = await TapTapHelper.RequestLoginQrCode(useChinaEndpoint: true);
+			CompleteQRCodeData qrCode = await TapTapHelper.RequestLoginQRCodeAsync();
 			DateTime stopAt = DateTime.Now + new TimeSpan(0, 0, qrCode.ExpiresInSeconds - 15);
 			await arg.QuickReply(x => x.Components = null, this._localization[PSLAccountCommandKey.AccountRegisterQrCodeBegin], new AccountCommand.QRCodeDataModel(qrCode));
 
@@ -127,7 +127,7 @@ public partial class TransferToChinaCommand : CommandBase
 			return;
 		}
 
-		UploadableSave save = new(token, false);
+		UploadableSave save = new(token);
 
 		await this.LoginDone(save, arg, context);
 	}
@@ -161,7 +161,7 @@ public partial class TransferToChinaCommand : CommandBase
 	{
 		await arg.QuickReply("Transferring...", x => x.Components = null);
 
-		UploadableSave destination = new(context.AccountToken.EnsureNotNull(), false);
+		UploadableSave destination = new(context.AccountToken.EnsureNotNull());
 		SaveInfoContainer destSaveInfo = await destination.GetSaveInfoFromCloudAsync();
 
 		if (destSaveInfo.Results.Count != 0 && !context.ConfirmedOverride)
@@ -203,7 +203,7 @@ public partial class TransferToChinaCommand : CommandBase
 		string saveFile = archiveInfo.ArchivedFiles.First(x => x.StartsWith($"Save_{saveFileObjectId}"));
 		byte[] saveData = await File.ReadAllBytesAsync(Path.Combine(archivedDir.FullName, saveFile));
 
-		string userId = await destination.GetUserObjectId();
+		string userId = await destination.GetUserObjectIdAsync();
 		byte[] summaryBase64 = Convert.FromBase64String(summary);
 
 		if (destSaveInfo.Results.Count == 0)

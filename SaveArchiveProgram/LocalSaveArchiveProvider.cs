@@ -30,12 +30,6 @@ public static class LocalSaveArchiveProvider
 	/// </summary>
 	public const long MaxArchiveBytes = 16 * 1024 * 1024;
 
-	// Archives were only created for international users, and the archive records do not store the flag.
-	private const bool ArchivedSavesAreInternational = true;
-
-	// The archived ZIP is decrypted without a live session; Save.Decrypt ignores the token (owner-confirmed).
-	private const string PlaceholderSessionToken = "1234512345123451234512345";
-
 	private sealed record class LatestArchive(string UserDir, ArchivedInfo Manifest, SaveInfo Save, string ZipPath);
 
 	/// <summary>
@@ -65,9 +59,8 @@ public static class LocalSaveArchiveProvider
 				if (declaredBytes > MaxArchiveBytes) return null;
 			}
 
-			using Save save = new(PlaceholderSessionToken, ArchivedSavesAreInternational);
 			await using FileStream stream = File.OpenRead(latest.ZipPath);
-			SaveContext context = await SaveContext.FromZipAsync(stream, latest.Save, save.Decrypt, cancellationToken);
+			SaveContext context = await SaveContext.FromZipAsync(stream, latest.Save, Save.DecryptDefaultAsync, cancellationToken);
 
 			return new(
 				[],

@@ -40,11 +40,11 @@ public class CloudSaveController : CustomControllerBase
 
 			if (_knownValidTokens.ContainsKey(info))
 			{
-				save = new Save(token, isInternational);
+				save = new Save(token);
 			}
 			else
 			{
-				save = new Save(token, isInternational);
+				save = new Save(token);
 				await save.GetPlayerInfoAsync();
 				_knownValidTokens[info] = 0;
 			}
@@ -161,7 +161,7 @@ public class CloudSaveController : CustomControllerBase
 				byte[] raw = new byte[entry.Length];
 				entryStream.ReadExactly(raw);
 
-				byte[] decrypted = await save.Decrypt(raw[1..]);
+				byte[] decrypted = await save.DecryptAsync(raw[1..]);
 				newEntryStream.Write(decrypted);
 			}
 			newZip.Dispose();

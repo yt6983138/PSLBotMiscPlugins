@@ -18,7 +18,7 @@ public class LoginQrCodeController : CustomControllerBase
 	{
 		try
 		{
-			CompleteQRCodeData qrcode = await TapTapHelper.RequestLoginQrCode(useChinaEndpoint: useChinaEndpoint);
+			CompleteQRCodeData qrcode = await TapTapHelper.RequestLoginQRCodeAsync();
 			this._logger.LogDebug("{ip} requested a login QrCode. Url: {url}", this.IP, qrcode.Url);
 
 			// for some reason they now respond with interval of 1 (it was 3), and if clients check the qrcode at the interval of 1
@@ -50,7 +50,7 @@ public class LoginQrCodeController : CustomControllerBase
 		TapTapTokenData? token;
 		try
 		{
-			token = await TapTapHelper.CheckQRCodeResult(result, useChinaEndpoint);
+			token = await TapTapHelper.CheckQRCodeResultAsync(result);
 		}
 		catch (Exception ex)
 		{
@@ -76,7 +76,7 @@ public class LoginQrCodeController : CustomControllerBase
 		TapTapProfileData? profile;
 		try
 		{
-			profile = await TapTapHelper.GetProfile(result.Data, useChinaEndpoint: useChinaEndpoint);
+			profile = await TapTapHelper.GetProfileAsync(result.Data);
 		}
 		catch (Exception ex)
 		{
@@ -99,7 +99,7 @@ public class LoginQrCodeController : CustomControllerBase
 		TapTapProfileData profile;
 		try
 		{
-			profile = await TapTapHelper.GetProfile(result.Data, useChinaEndpoint: useChinaEndpoint);
+			profile = await TapTapHelper.GetProfileAsync(result.Data);
 		}
 		catch (Exception ex)
 		{
@@ -108,7 +108,7 @@ public class LoginQrCodeController : CustomControllerBase
 		string token;
 		try
 		{
-			token = await LCHelper.LoginAndGetToken(new(profile.Data, result.Data), useChinaEndpoint);
+			token = await LCHelper.LoginAndGetTokenAsync(new(profile.Data, result.Data));
 		}
 		catch (Exception ex)
 		{
