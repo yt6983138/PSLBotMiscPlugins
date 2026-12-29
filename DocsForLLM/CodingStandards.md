@@ -84,7 +84,7 @@ Source-review note (unchanged): [Core/PSLPlugin.cs](../PSLDiscordBotBase/PSLDisc
 
 - Handwritten website JavaScript uses spaces, same-line braces, PascalCase function names, and camelCase locals, with mixed existing quote styles. Follow the target file; do not apply C# indentation or a new linter/style migration to it.
 - Match nearby Razor/HTML/CSS and existing script load order/global APIs. Reuse page helpers or the checked-in TypeScript client where they fit; do not introduce a new frontend framework or duplicate client transport for a small change.
-- Client APIs/models/runtime have OpenAPI generator headers. Preserve those boundaries and custom `...RequestOpts` methods. Regeneration requires an owner-supplied saved schema; never start the API to obtain one or execute `generate.cmd` against localhost.
+- Client APIs/models/runtime have OpenAPI generator headers. Preserve those boundaries and custom `...RequestOpts` methods. Regeneration requires an owner-supplied saved schema, passed as `generate.cmd <schema URL or file>` (the path must not contain spaces); never start the API to obtain one.
 - Do not edit copied bundles/declarations, `bin/`, `obj/`, `out/`, `node_modules/`, or vendor/minified assets directly. Blog Markdown and its `.summary.json` metadata remain paired.
 
 ## Completion checklist

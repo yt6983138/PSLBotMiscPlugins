@@ -6,7 +6,7 @@ Current behaviour of the local (user-submitted) score collection. Accepted decis
 
 - `LocalSaveData` holds a user's collection as one combined SQLite BLOB; it implements both `ISave` and `ISaveContext` (index 0 is the collection itself; any other index throws) and wraps native named entries. `GameKey` and the native `settings` entry are not stored: their read methods return defaults and their write methods do nothing.
 - `ReadSummary()` returns the stored `$summary` entry or `Summary.Default`. `SaveSummary` has no callers: imports and score edits do not recalculate it, and nothing meaningful depends on it.
-- `SaveService.GetSaveAsync(userData, index, requireCurrent)` (`requireCurrent` defaults to true) returns the active source as `(ISaveContext, ISave)` and throws on failure; the explicit cloud/local `Try...` loaders require both the source and its active mode. Local mode ignores the save index.
+- `SaveService.GetSaveAsync(userData, index, requireCurrent)` (`requireCurrent` defaults to true) returns the active source as `(ISaveContext, ISave)` and throws on failure; the explicit cloud/local `Try...` loaders require both the source and its active mode. Local mode ignores the save index. With `requireCurrent` false, a missing local save falls back to the retained cloud binding, unless that binding is international.
 - `IsLocal` on `UserData` is the `AccountMode.Local` bit; `IsInternational` is `[NotMapped]`. The code calls only `EnsureCreated`, so existing databases need manual schema changes (`AccountMode` column with backfill for international users, nullable `Token`, `LocalSaves` table). No migration code exists.
 
 ## Score edit validation

@@ -8,12 +8,14 @@ The url encoded base64 string to decrypt. (example: xaHiFItVgoS6CBFNHTR2%2BA%3D%
 ### Success
 ```
 < HTTP/1.1 200 OK
-< Content-Length: 12
-< Content-Type: text/plain; charset=utf-8
+< Content-Type: application/json; charset=utf-8
 < Date: Sat, 10 Aug 2024 05:26:57 GMT
 < Server: Kestrel
 <
-[Data decrypted, from example it's 1keyzhanshi2]
+{
+    "success": true,
+    "data": "1keyzhanshi2"
+}
 ```
 ### Failure
 ```

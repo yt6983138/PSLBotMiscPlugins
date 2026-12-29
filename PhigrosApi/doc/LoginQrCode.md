@@ -4,10 +4,6 @@ Typically you'd do this in following order:
 3. POST /LoginQrCode/GetPhigrosToken, and get token.
 
 # GET /phiApi/LoginQrCode/GetNewQrCode
-## Requirements
-### Query
-isInternational=[true/false], depends on player save server location.
-
 ## Responses
 In any scenario:
 ```
@@ -20,11 +16,11 @@ In any scenario:
 {
     "success": true,
     "data": {
-        "deviceID": "PhigrosLibraryCSharp-3.0.0.0-1753182692902.4153-17,757.00",
+        "deviceId": "PhigrosLibraryCSharp-6.0.0.0-1753182692902.4153-17,757.00",
         "deviceCode": "jF9IoSMvZiiizqJyAOxW1vIq8LdK2sabjaSARv2o",
         "expiresInSeconds": 300,
-        "url": "https://accounts.taptap.io/device?qrcode=1&user_code=5smix",
-        "interval": 1
+        "url": "https://accounts.taptap.cn/device?qrcode=1&user_code=5smix",
+        "interval": 3
     }
 }
 ```
@@ -32,8 +28,6 @@ Response body from this request is needed.
 
 # POST /phiApi/LoginQrCode/CheckQRCode
 ## Requirements
-### Query
-isInternational=[true/false], depends on player save server location.
 ### Headers
 Content-Type: application/json
 ### Body
@@ -54,10 +48,10 @@ Once you request new qrcode, you should do this request every [interval\] second
     "data": {
         "data": {
             "kid": "[Redacted]",
-            "token": "[Redacted]",
-            "tokenType": "mac",
-            "macKey": "[Redacted]",
-            "macAlgorithm": "hmac-sha-1",
+            "access_token": "[Redacted]",
+            "token_type": "mac",
+            "mac_key": "[Redacted]",
+            "mac_algorithm": "hmac-sha-1",
             "scope": "public_profile"
         }
     }
@@ -82,6 +76,21 @@ Response body from this request is needed.
     }
 }
 ```
+### When user denied the login
+Stop polling and request a new QR code.
+```
+< HTTP/1.1 403 Forbidden
+< Content-Type: application/json; charset=utf-8
+<
+{
+    "success": false,
+    "data": {
+        "code": 12,
+        "codeName": "LoginDenied",
+        "message": [error message]
+    }
+}
+```
 ### When expired/invalid code was sent to server
 ```
 < HTTP/1.1 500 Internal Server Error
@@ -101,8 +110,6 @@ Response body from this request is needed.
 ```
 # POST /phiApi/LoginQrCode/GetTapTapProfile
 ## Requirements
-### Query
-isInternational=[true/false], depends on player save server location.
 ### Headers
 Content-Type: application/json
 ### Body
@@ -120,8 +127,8 @@ Response body (the data field) from `POST /api/LoginQrCode/CheckQRCode`.
     "success": true,
     "data": {
         "data": {
-            "openId": "[Redacted]",
-            "unionId": "[Redacted]",
+            "openid": "[Redacted]",
+            "unionid": "[Redacted]",
             "name": "static-void2",
             "gender": "",
             "avatar": "https://img3.tapimg.com/default_avatars/384aa197eceba6322c9af740d008e65e.jpg?imageMogr2/auto-orient/strip/thumbnail/!270x270r/gravity/Center/crop/270x270/format/jpg/interlace/1/quality/80"
@@ -148,8 +155,6 @@ Response body (the data field) from `POST /api/LoginQrCode/CheckQRCode`.
 ```
 # POST /phiApi/LoginQrCode/GetPhigrosToken
 ## Requirements
-### Query
-isInternational=[true/false], depends on player save server location.
 ### Headers
 Content-Type: application/json
 ### Body
@@ -158,12 +163,14 @@ Response body (the data field) from `POST /api/LoginQrCode/CheckQRCode`.
 ### When correct data was sent
 ```
 < HTTP/1.1 200 OK
-< Content-Length: 25
-< Content-Type: text/plain; charset=utf-8
+< Content-Type: application/json; charset=utf-8
 < Date: Sat, 10 Aug 2024 03:35:45 GMT
 < Server: Kestrel
 <
-f5knk52e8o[Redacted]s7zx
+{
+    "success": true,
+    "data": "f5knk52e8o[Redacted]s7zx"
+}
 ```
 ### When something is wrong
 ```
