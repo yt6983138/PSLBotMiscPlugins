@@ -1,0 +1,50 @@
+# ADR 0020: Translation validation
+
+- **Status:** Accepted
+- **Tracking:** none
+- **Recorded:** 2026-12-31
+- **Source:** Owner decisions on 2026-12-31.
+- **Related:** [ADR 0017](0017-TranslationPlatform.md) (translation platform and pipeline). This record supersedes it on the points listed below, only.
+
+This record does not authorize implementation, deployment, or live data changes. Apply [RepositoryGuide.md](../RepositoryGuide.md) and [PlanningGuidelines.md](../PlanningGuidelines.md).
+
+## Context
+
+ADR 0017 keeps validation in the local tool, with Weblate flags as the check translators see. A broken translation must not hold up a production update, and findings must be visible on the Weblate website, so that translators without Discord contact see them.
+
+## Decision
+
+This applies to UX strings only. Weblate stays hosted.
+
+- **Rule set:** the tool's validator is the only one. No Weblate flags, enforced checks or bulk-edit rules are configured for validation.
+- **CI check:** a job in the translations repository, run when Weblate pushes changes to the UX strings, validates the current Weblate translations and comments on failing ones. `build-csv` stays local and owner-run.
+- **Broken translations:** `build-csv` leaves them out, so production keeps the text it already has.
+- **Broken English:** `build-csv` writes no CSV.
+- **Manual skip:** `build-csv` also leaves out translations with an unresolved `!skip` comment from a listed Weblate user. On a source string, the comment skips every language except English. The list is configurable and initially holds only the owner.
+
+## Superseded points of ADR 0017
+
+Everything else in ADR 0017 stands.
+
+| ADR 0017 | Replaced by |
+| --- | --- |
+| "Merge and validation run locally (owner-run only). No CI for this step." | For validation only, the CI check also runs. The merge stays local and owner-run. |
+| "Weblate flags (`max-length`, `regex`, `placeholders`) provide translator-time checks using the same rules." | The CI check's comments are the translator-facing check. What the tool validates is unchanged. |
+| "Weblate bulk-edit rules mirror the same suffixes." | No such rules. Key roles still come from key-name suffixes and the override list. |
+| "The tool writes a validated CSV, including the English column" | Broken and skipped translations are blank in that CSV. Deployment through `/csv-to-localization` is unchanged. |
+| `LocalizationTool` has the verbs `export`, `import-csv`, `build-csv` | It also has `weblate-check`, which the CI check runs. |
+
+## Rejected alternatives
+
+- Weblate flags and checks as the translator-facing validation: a second rule set besides the tool's validator.
+- Failing the whole build for one broken translation.
+- Running the Weblate check on a schedule.
+
+## Consequences
+
+- The translations repository runs a workflow and needs a Weblate API token as a secret.
+- A broken or skipped text that is already live stays until a valid text is imported.
+
+## Open questions
+
+None.
