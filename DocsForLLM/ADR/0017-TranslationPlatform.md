@@ -43,6 +43,11 @@ Translations are maintained in a Google Spreadsheet (one column per language) an
 
 None.
 
+## Addendum (owner decision, 2026-12-31): superseded in part by ADR 0020
+
+[ADR 0020](0020-TranslationValidation.md) supersedes this record on validation: the CI check, Weblate flags and bulk-edit rules, blank cells for broken or skipped translations, and the added `weblate-check` verb. The exact points are listed there. Everything else here stands.
+
 ## Revisions
 
 - 2026-11-15: inline amendments of 2026-11-12 and addendum of 2026-11-14 folded into the body; pre-fold text at `ab9d55e`.
+- 2026-12-31: added the pointer addendum to ADR 0020 (owner approved).

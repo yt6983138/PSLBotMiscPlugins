@@ -13,6 +13,7 @@
 
 	<ItemGroup>
 		<None Update="key-roles.json" CopyToOutputDirectory="PreserveNewest" />
+		<None Update="weblate.json" CopyToOutputDirectory="PreserveNewest" />
 	</ItemGroup>
 
 	<ItemGroup Condition="'$(Configuration)' != 'Standalone'">

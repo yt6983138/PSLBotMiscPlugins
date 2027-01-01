@@ -10,3 +10,4 @@ global using PSLDiscordBot.Framework.Localization;
 global using PSLDiscordBot.Framework.Utilities;
 global using LocalizationTool.Formats;
 global using LocalizationTool.Validation;
+global using LocalizationTool.Weblate;

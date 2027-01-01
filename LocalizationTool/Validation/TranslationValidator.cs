@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using System.Text;
 
 namespace LocalizationTool.Validation;
@@ -135,7 +136,36 @@ public sealed class TranslationValidator
 	}
 
 	/// <summary>
+	/// Runs <see cref="Validate"/> against the code defaults. Loads the code defaults and the key roles itself,
+	/// and reports a missing English file as an error.
+	/// </summary>
+	/// <param name="files">Language code to flat file content.</param>
+	public static List<Problem> ValidateAgainstDefaults(IReadOnlyDictionary<string, FlatLanguageFile> files, ILogger logger)
+	{
+		string englishCode = Language.EnglishUS.Code;
+		if (!files.ContainsKey(englishCode))
+			return [new(Severity.Error, englishCode, "(file)", $"{englishCode}.json is required but was not loaded")];
+
+		Dictionary<string, string?> codeEnglish = [with(StringComparer.Ordinal)];
+		foreach (KeyValuePair<string, LocalizedString> item in LocalizationService.CreateDefaults().Strings)
+		{
+			codeEnglish[item.Key] = item.Value.TryGetValue(Language.EnglishUS, out string? text) ? text : null;
+		}
+		logger.LogDebug("{Count} code default keys", codeEnglish.Count);
+
+		List<Problem> problems = [];
+		KeyRoles roles = KeyRoles.Load();
+		foreach (string key in roles.GetUnusedOverrides(codeEnglish.Keys.ToHashSet(StringComparer.Ordinal)))
+		{
+			problems.Add(new(Severity.Warning, "(config)", key, $"{KeyRoles.OverrideFileName} overrides a key that is not in the code defaults"));
+		}
+		problems.AddRange(new TranslationValidator(roles).Validate(files, codeEnglish, englishCode));
+		return problems;
+	}
+
+	/// <summary>
 	/// Deterministic report: errors first, then warnings; within a severity by language, key, message.
+	/// English errors lead the errors, because they stop the CSV.
 	/// </summary>
 	public static string FormatReport(IEnumerable<Problem> problems)
 	{
@@ -144,7 +174,8 @@ public sealed class TranslationValidator
 		{
 			sb.Append($"{(group.Key == Severity.Error ? "Errors" : "Warnings")} ({group.Count()}):\n");
 			foreach (Problem problem in group
-				.OrderBy(x => x.Language, StringComparer.Ordinal)
+				.OrderBy(x => x.Severity == Severity.Error && x.Language == Language.EnglishUS.Code ? 0 : 1)
+				.ThenBy(x => x.Language, StringComparer.Ordinal)
 				.ThenBy(x => x.Key, StringComparer.Ordinal)
 				.ThenBy(x => x.Message, StringComparer.Ordinal))
 			{

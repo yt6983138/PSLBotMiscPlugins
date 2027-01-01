@@ -53,7 +53,17 @@ public sealed partial class PlaceholderSignature
 		catch (Exception ex) when (ex is ParsingErrors or ArgumentException)
 		{
 			signature = null;
-			error = ex.Message;
+			// ParsingErrors.Message quotes the whole template, which would end up in Weblate comments.
+			// An unclosed '{' gives an issue for nearly every character, so each kind is listed once, the missing brace first.
+			error = ex is ParsingErrors errors
+				? string.Join("; ", errors.Issues
+					.GroupBy(x => x.Issue[(x.Issue.IndexOf(": ", StringComparison.Ordinal) + 1)..].Trim(), StringComparer.Ordinal) // without the character code
+					.Select(x => x.MinBy(issue => issue.Index)!)
+					.OrderByDescending(x => x.Issue.Contains("missing a closing brace", StringComparison.Ordinal))
+					.ThenBy(x => x.Index)
+					.ThenBy(x => x.Issue, StringComparer.Ordinal)
+					.Select(x => $"{x.Issue} at character {template[..x.Index].EnumerateRunes().Count() + 1}"))
+				: ex.Message;
 			return false;
 		}
 		List<string> placeholders = [];

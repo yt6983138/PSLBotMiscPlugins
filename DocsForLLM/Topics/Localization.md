@@ -4,13 +4,25 @@ Current localization rules for agents: how new text reaches translators and the 
 
 ## Purpose
 
-Core text is declared in code, exported to a separate translations repository, translated in Weblate, and deployed as a localization file. Agents change code defaults and key declarations only. English wording and help content belong to the owner through the translations repository. Decision records: [ADR 0016](../ADR/0016-LocalizationFallbackSimplification.md) (fallback and mutation model) and [ADR 0017](../ADR/0017-TranslationPlatform.md) (translation platform and pipeline).
+Core text is declared in code, exported to a separate translations repository, translated in Weblate, and deployed as a localization file. Agents change code defaults and key declarations only. English wording and help content belong to the owner through the translations repository. Decision records: [ADR 0016](../ADR/0016-LocalizationFallbackSimplification.md) (fallback and mutation model), [ADR 0017](../ADR/0017-TranslationPlatform.md) (translation platform and pipeline) and [ADR 0020](../ADR/0020-TranslationValidation.md) (validation).
 
 ## How to use
 
 ### Localization pipeline
 
-Code defaults (`LocalizationService.Generate()`) supply the initial text of new keys. CI (`.github/workflows/export-localization.yml`) runs `LocalizationTool export`, which adds missing keys to `UX/en-US.json` in `yt6983138/PSLDiscordBot.Localizations` (it never changes or deletes existing keys). Translators work in Weblate on that repository. Before deploy the owner runs `build-csv` (validated upload CSV) and uploads it with `/csv-to-localization`. Build the tool with `dotnet build "LocalizationTool/LocalizationTool.csproj" --configuration Debug --nologo --verbosity minimal`; run it only as the [AGENTS.md](../../AGENTS.md#required-policy) allowlist permits. The tool's helpers are catalogued in [ExistingUtilities.md](../ExistingUtilities.md#localizationtool-helpers).
+Code defaults (`LocalizationService.Generate()`) supply the initial text of new keys. CI (`.github/workflows/export-localization.yml`) runs `LocalizationTool export`, which adds missing keys to `UX/en-US.json` in `yt6983138/PSLDiscordBot.Localizations` (it never changes or deletes existing keys). Translators work in Weblate on that repository. Before deploy the owner runs `build-csv` (validated upload CSV, see [Validation and held-back strings](#validation-and-held-back-strings)) and uploads it with `/csv-to-localization`. Build the tool with `dotnet build "LocalizationTool/LocalizationTool.csproj" --configuration Debug --nologo --verbosity minimal`; run it only as the [AGENTS.md](../../AGENTS.md#required-policy) allowlist permits. The tool's helpers are catalogued in [ExistingUtilities.md](../ExistingUtilities.md#localizationtool-helpers).
+
+### Validation and held-back strings
+
+The tool's validator is the only rule set for UX strings; Weblate flags and checks are not used for validation ([ADR 0020](../ADR/0020-TranslationValidation.md)).
+
+- **Held back:** `build-csv` leaves the cell of a translation with an error blank and lists it under "Held back". The import keeps the text production already has, so a broken text that is already live stays until a valid one is imported. Warnings hold nothing back. A non-English file that cannot be read leaves its column blank.
+- **English:** if `en-US.json` is missing or unreadable, or an English text has an error, no CSV is written and the exit code is 1.
+- **`!skip`:** `build-csv --weblate-skips` also holds back translations with an unresolved Weblate comment containing `!skip`, written by a user in `UsersAllowedToSkip`. On one translation it skips that language; on the source string, every language except English. Resolving the comment ends the skip. `!skip` comments by others have no effect. It needs a non-empty `UsersAllowedToSkip` and `WEBLATE_TOKEN`, and writes no CSV if Weblate fails. Without the option, the report says that Weblate skips were not applied.
+- **`weblate-check`:** validates the current Weblate text and comments on non-English strings with errors. It is a dry run without `--post` (which needs `WEBLATE_TOKEN`); `--max-comments` (default 50) limits one run, and `--summary <file>` appends the Markdown summary to a file. The same text with the same problems is not commented on twice, even after the comment is resolved. It cannot resolve comments: the summary lists strings that pass now but still have one, and searching `comment:"validator-id"` in Weblate shows all open ones. Validation errors alone do not make the exit code non-zero; API failures do.
+- **Workflow:** `.github/workflows/weblate-check.yml` in the translations repository runs `weblate-check`, built from this repository's `master`, on pushes to `main` that change `UX/**` and on manual runs. It posts only if the repository variable `WEBLATE_CHECK_POST` is `true` (pushes) or the `post` input is set (manual runs). It needs the secret `WEBLATE_TOKEN`.
+- **Configuration:** `LocalizationTool/weblate.json` (`ApiUrl`, `Project`, `Component`, `UsersAllowedToSkip`) holds no secrets. The token comes only from the `WEBLATE_TOKEN` environment variable.
+- **Network:** `build-csv --weblate-skips` and `weblate-check` call Weblate, so both are owner-run; the offline allowlist does not cover them.
 
 ### Adding or changing a localized Core string
 
@@ -47,4 +59,5 @@ Code defaults (`LocalizationService.Generate()`) supply the initial text of new 
 ## Related ADRs
 
 - [ADR 0016](../ADR/0016-LocalizationFallbackSimplification.md): single per-language fallback map, non-throwing missing keys, mutability and clone rules, `Localization.json` format.
-- [ADR 0017](../ADR/0017-TranslationPlatform.md): hosted Weblate, translations repository ownership of English and help files, CI export, validation, `/csv-to-localization` deployment.
+- [ADR 0017](../ADR/0017-TranslationPlatform.md): hosted Weblate, translations repository ownership of English and help files, CI export, validation (superseded in part by ADR 0020), `/csv-to-localization` deployment.
+- [ADR 0020](../ADR/0020-TranslationValidation.md): the tool's validator as the only rule set, the Weblate check, blank cells for broken or skipped translations.

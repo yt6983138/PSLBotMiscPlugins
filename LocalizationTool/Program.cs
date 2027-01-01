@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using System.CommandLine;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
@@ -7,6 +8,8 @@ namespace LocalizationTool;
 
 public static class Program
 {
+	private const string TokenVariable = "WEBLATE_TOKEN";
+
 	public static async Task<int> Main(string[] args)
 	{
 		Option<bool> verboseOption = new("--verbose")
@@ -70,23 +73,59 @@ public static class Program
 		};
 		Option<FileInfo> buildOutOption = new("--out")
 		{
-			Description = "Upload CSV to write (Key,<lang>,... layout of /csv-to-localization). Not written when validation fails.",
+			Description = "Upload CSV to write (Key,<lang>,... layout of /csv-to-localization). Translations with errors are left blank. Not written when en-US.json is missing, unreadable or has an error.",
 			Required = true
+		};
+		Option<bool> buildWeblateSkipsOption = new("--weblate-skips")
+		{
+			Description = $"Also leave out translations marked !skip in Weblate. Uses the network and needs {TokenVariable}. No CSV is written if Weblate fails."
 		};
 		Command buildCommand = new("build-csv", "Validate the flat language files and build the upload CSV.")
 		{
 			buildInOption,
-			buildOutOption
+			buildOutOption,
+			buildWeblateSkipsOption
 		};
-		buildCommand.SetAction((parseResult, _) => RunAsync("build-csv", parseResult.GetValue(verboseOption), logger => BuildCsvAsync(
+		buildCommand.SetAction((parseResult, cancellationToken) => RunAsync("build-csv", parseResult.GetValue(verboseOption), logger => BuildCsvAsync(
 			parseResult.GetRequiredValue(buildInOption),
 			parseResult.GetRequiredValue(buildOutOption),
-			logger)));
+			parseResult.GetValue(buildWeblateSkipsOption),
+			logger,
+			cancellationToken)));
+		#endregion
+
+		#region Weblate check
+		// validate the current Weblate text and comment on failing strings
+		Option<bool> checkPostOption = new("--post")
+		{
+			Description = $"Post the comments; needs {TokenVariable}. Without it this is a dry run that only reads."
+		};
+		Option<int> checkMaxCommentsOption = new("--max-comments")
+		{
+			Description = "Most comments to post in one run.",
+			DefaultValueFactory = _ => 50
+		};
+		Option<FileInfo?> checkSummaryOption = new("--summary")
+		{
+			Description = "Markdown file to append the check summary to."
+		};
+		Command checkCommand = new("weblate-check", "Validate the current Weblate text and comment on failing strings. Uses the network.")
+		{
+			checkPostOption,
+			checkMaxCommentsOption,
+			checkSummaryOption
+		};
+		checkCommand.SetAction((parseResult, cancellationToken) => RunAsync("weblate-check", parseResult.GetValue(verboseOption), logger => WeblateCheckAsync(
+			parseResult.GetValue(checkPostOption),
+			parseResult.GetValue(checkMaxCommentsOption),
+			parseResult.GetValue(checkSummaryOption),
+			logger,
+			cancellationToken)));
 		#endregion
 
 		RootCommand root = new("Weblate localization tooling")
 		{
-			Subcommands = { exportCommand, importCommand, buildCommand }
+			Subcommands = { exportCommand, importCommand, buildCommand, checkCommand }
 		};
 
 		root.Options.Add(verboseOption);
@@ -120,7 +159,7 @@ public static class Program
 		}
 	}
 
-	private static async Task<int> BuildCsvAsync(DirectoryInfo inDir, FileInfo outFile, ILogger logger)
+	private static async Task<int> BuildCsvAsync(DirectoryInfo inDir, FileInfo outFile, bool weblateSkips, ILogger logger, CancellationToken cancellationToken)
 	{
 		string englishCode = Language.EnglishUS.Code;
 		Dictionary<string, FlatLanguageFile> files = [with(StringComparer.Ordinal)];
@@ -140,48 +179,60 @@ public static class Program
 				files[name] = FlatLanguageFile.ReadFrom(path);
 				logger.LogInformation("Loaded {Language}: {Count} keys", name, files[name].Count);
 			}
-			catch (Exception ex) when (ex is JsonException or InvalidDataException)
+			catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
 			{
 				problems.Add(new(Severity.Error, name, "(file)", "cannot read flat language file: " + ex.Message));
 			}
 		}
-		if (files.ContainsKey(englishCode))
-		{
-			Dictionary<string, string?> codeEnglish = [with(StringComparer.Ordinal)];
-			foreach (KeyValuePair<string, LocalizedString> item in LocalizationService.CreateDefaults().Strings)
-			{
-				codeEnglish[item.Key] = item.Value.TryGetValue(Language.EnglishUS, out string? text) ? text : null;
-			}
-			logger.LogDebug("{Count} code default keys", codeEnglish.Count);
-			KeyRoles roles = KeyRoles.Load();
-			foreach (string key in roles.GetUnusedOverrides(codeEnglish.Keys.ToHashSet(StringComparer.Ordinal)))
-			{
-				problems.Add(new(Severity.Warning, "(config)", key, $"{KeyRoles.OverrideFileName} overrides a key that is not in the code defaults"));
-			}
-			problems.AddRange(new TranslationValidator(roles).Validate(files, codeEnglish, englishCode));
-		}
-		else
-		{
-			problems.Add(new(Severity.Error, englishCode, "(file)", $"{englishCode}.json is required but was not loaded"));
-		}
+		// An unreadable English file is already reported; Validate would report it again as not loaded.
+		if (!problems.Any(x => x.Language == englishCode))
+			problems.AddRange(TranslationValidator.ValidateAgainstDefaults(files, logger));
 
 		int errors = problems.Count(x => x.Severity == Severity.Error);
 		logger.LogInformation("Validated {FileCount} language files: {Errors} error(s), {Warnings} warning(s)",
 			files.Count, errors, problems.Count(x => x.Severity == Severity.Warning));
 		Console.Write(TranslationValidator.FormatReport(problems));
-		if (errors > 0)
-		{
-			Console.Write($"{errors} error(s); CSV still written but you should take care of them.\n");
-		}
+		// Only English stops the build: translations are compared with it, and without it there are no keys.
+		int englishErrors = problems.Count(x => x.Severity == Severity.Error && x.Language == englishCode);
+		if (englishErrors > 0)
+			return NoCsv(outFile, $"{englishErrors} error(s) in {englishCode}; no CSV written. Fix the English text first.");
 
 		// Keys: everything in en-US.json (orphaned keys not in code included, they are harmless); translation keys
 		// without English text were already excluded and reported. Columns: all Language values, like /localization-to-csv.
 		List<string> codes = Enum.GetValues<Language>().Select(x => x.Code).ToList();
+
+		List<WeblateSkip> skips = [];
+		if (weblateSkips)
+		{
+			try
+			{
+				skips = await LoadWeblateSkipsAsync(logger, cancellationToken);
+			}
+			catch (Exception ex)
+			{
+				logger.LogError(ex, "Cannot read the !skip comments from Weblate");
+				return NoCsv(outFile, $"Cannot read the !skip comments from Weblate: {ex.Message}\nNo CSV written.");
+			}
+		}
+		// A skip without a CSV cell (stale checkout, unknown language) has nothing to hold back, but is still listed.
+		ILookup<bool, WeblateSkip> applicable = skips
+			.ToLookup(x => codes.Contains(x.Language) && files[englishCode].ContainsKey(x.Key));
+
+		List<HeldBack> heldBack = HeldBack.Collect(problems, applicable[true]);
+		Console.Write(HeldBack.Format(heldBack));
+		if (weblateSkips)
+			Console.Write(WeblateSkip.Format("Skipped in Weblate but not in this CSV (unknown language, or key not in en-US.json)", applicable[false].ToList()));
+		else
+			Console.Write("Weblate skips were not applied (--weblate-skips not given).\n");
+
+		HashSet<(string Language, string Key)> blankCells = heldBack.Select(x => (x.Language, x.Key)).ToHashSet();
+
 		LocalizationCsv table = new(
 			codes,
 			files[englishCode].Keys.Select(key => new LocalizationCsv.Row(key,
 				codes.Select(code =>
-					files.TryGetValue(code, out FlatLanguageFile? file)
+					!blankCells.Contains((code, key))
+					&& files.TryGetValue(code, out FlatLanguageFile? file)
 					&& file.TryGetValue(key, out string? value)
 					&& value is not null ? value : "").ToList())));
 		string csv = await table.SerializeAsCsvAsync();
@@ -191,6 +242,114 @@ public static class Program
 		File.WriteAllText(outFile.FullName, csv, new UTF8Encoding(false));
 		Console.Write($"{outFile.FullName}: {files[englishCode].Count} keys, {codes.Count} language columns\n");
 		return 0;
+	}
+
+	/// <summary>Reports a failed build, warning about a CSV of an earlier run that could be taken for the result.</summary>
+	private static int NoCsv(FileInfo outFile, string message)
+	{
+		Console.Write(message + "\n");
+		if (File.Exists(outFile.FullName))
+			Console.Write($"{outFile.FullName} is left over from an earlier run; do not upload it.\n");
+
+		return 1;
+	}
+
+	private static async Task<List<WeblateSkip>> LoadWeblateSkipsAsync(ILogger logger, CancellationToken cancellationToken)
+	{
+		WeblateConfig config = WeblateConfig.Load();
+		if (config.UsersAllowedToSkip.Count == 0)
+			throw new InvalidDataException($"UsersAllowedToSkip in {WeblateConfig.FileName} is empty; add your Weblate username.");
+
+		// Anonymous users cannot see comment authors, so the allowed users' skips would silently not count.
+		string? token = Environment.GetEnvironmentVariable(TokenVariable);
+		if (string.IsNullOrWhiteSpace(token))
+			throw new InvalidOperationException($"The environment variable {TokenVariable} is not set.");
+
+		using WeblateClient client = new(config, token);
+		return await WeblateSkip.LoadAllAsync(client, config.UsersAllowedToSkip, logger, cancellationToken);
+	}
+
+	private static async Task<int> WeblateCheckAsync(bool post, int maxComments, FileInfo? summary, ILogger logger, CancellationToken cancellationToken)
+	{
+		// Problem messages are hashed, so they must not depend on the machine's language.
+		CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+		CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
+
+		string? token = Environment.GetEnvironmentVariable(TokenVariable);
+		string? invalid = maxComments < 0 ? "--max-comments cannot be negative."
+			: post && string.IsNullOrWhiteSpace(token) ? $"--post needs the environment variable {TokenVariable}."
+			: null;
+		if (invalid is not null)
+		{
+			WriteCheckSummary(summary, $"## Weblate check failed\n\nNothing was posted: {invalid}\n\n");
+			return 1;
+		}
+
+		WeblateClient? client = null;
+		WeblateCheckResult result;
+		try
+		{
+			client = new(WeblateConfig.Load(), token);
+			// Only reads; the one write is below.
+			result = await WeblateCheckResult.PrepareAsync(client, maxComments, logger, cancellationToken);
+		}
+		catch (Exception ex)
+		{
+			client?.Dispose();
+			logger.LogError(ex, "Cannot check the Weblate strings");
+			WriteCheckSummary(summary, $"## Weblate check failed\n\nNothing was posted: {WeblateMarkdown.Code(ex.Message)}\n\n");
+			return 1;
+		}
+
+		// ToPost is within --max-comments, so failed attempts count towards the limit too.
+		int attempted = 0;
+		Dictionary<long, string> rejected = [];
+		string? failure = null;
+		using (client)
+		{
+			if (post)
+			{
+				try
+				{
+					foreach (CheckFinding finding in result.ToPost)
+					{
+						try
+						{
+							await client.PostCommentAsync(finding.UnitId, finding.BuildComment(), cancellationToken);
+						}
+						// These are about one string; the others may still work.
+						catch (WeblateException ex) when (ex.StatusCode is 400 or 403 or 404)
+						{
+							logger.LogError(ex, "Weblate rejected the comment on {Url}", finding.WebUrl);
+							rejected[finding.UnitId] = ex.Message;
+						}
+						attempted++;
+					}
+				}
+				catch (Exception ex)
+				{
+					logger.LogError(ex, "Posting stopped after {Count} attempt(s)", attempted);
+					failure = ex.Message;
+				}
+			}
+			else
+			{
+				foreach (CheckFinding finding in result.ToPost)
+				{
+					Console.Write($"Would post on {finding.WebUrl}:\n{finding.BuildComment()}\n\n");
+				}
+			}
+		}
+
+		WriteCheckSummary(summary, result.BuildSummary(post, attempted, rejected, failure));
+		return failure is null && rejected.Count == 0 ? 0 : 1;
+	}
+
+	private static void WriteCheckSummary(FileInfo? summary, string markdown)
+	{
+		Console.Write(markdown);
+		if (summary is not null)
+			File.AppendAllText(summary.FullName, markdown, new UTF8Encoding(false));
 	}
 
 	private static int ImportCsv(FileInfo csv, DirectoryInfo outDir, ILogger logger)
