@@ -95,7 +95,12 @@ public static class Program
 		#endregion
 
 		#region Weblate check
-		// validate the current Weblate text and comment on failing strings
+		// validate the pushed language files and comment in Weblate on failing strings
+		Option<DirectoryInfo> checkInOption = new("--in")
+		{
+			Description = "Directory containing the flat <lang>.json files as Weblate pushed them (en-US.json is required).",
+			Required = true
+		};
 		Option<bool> checkPostOption = new("--post")
 		{
 			Description = $"Post the comments; needs {TokenVariable}. Without it this is a dry run that only reads."
@@ -109,13 +114,15 @@ public static class Program
 		{
 			Description = "Markdown file to append the check summary to."
 		};
-		Command checkCommand = new("weblate-check", "Validate the current Weblate text and comment on failing strings. Uses the network.")
+		Command checkCommand = new("weblate-check", "Validate the pushed language files and comment in Weblate on failing strings. Uses the network.")
 		{
+			checkInOption,
 			checkPostOption,
 			checkMaxCommentsOption,
 			checkSummaryOption
 		};
 		checkCommand.SetAction((parseResult, cancellationToken) => RunAsync("weblate-check", parseResult.GetValue(verboseOption), logger => WeblateCheckAsync(
+			parseResult.GetRequiredValue(checkInOption),
 			parseResult.GetValue(checkPostOption),
 			parseResult.GetValue(checkMaxCommentsOption),
 			parseResult.GetValue(checkSummaryOption),
@@ -162,28 +169,7 @@ public static class Program
 	private static async Task<int> BuildCsvAsync(DirectoryInfo inDir, FileInfo outFile, bool weblateSkips, ILogger logger, CancellationToken cancellationToken)
 	{
 		string englishCode = Language.EnglishUS.Code;
-		Dictionary<string, FlatLanguageFile> files = [with(StringComparer.Ordinal)];
-		List<Problem> problems = [];
-		foreach (string path in Directory.GetFiles(inDir.FullName, "*.json").Order(StringComparer.Ordinal))
-		{
-			string name = Path.GetFileNameWithoutExtension(path);
-			logger.LogDebug("Reading {Path}", path);
-			// Same policy as import-csv: unknown language codes are skipped and reported, not fatal.
-			if (!Language.TryFromCode(name, out _))
-			{
-				problems.Add(new(Severity.Warning, name, "(file)", "unknown language code; file skipped"));
-				continue;
-			}
-			try
-			{
-				files[name] = FlatLanguageFile.ReadFrom(path);
-				logger.LogInformation("Loaded {Language}: {Count} keys", name, files[name].Count);
-			}
-			catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
-			{
-				problems.Add(new(Severity.Error, name, "(file)", "cannot read flat language file: " + ex.Message));
-			}
-		}
+		(Dictionary<string, FlatLanguageFile> files, List<Problem> problems) = LoadLanguageFiles(inDir, logger);
 		// An unreadable English file is already reported; Validate would report it again as not loaded.
 		if (!problems.Any(x => x.Language == englishCode))
 			problems.AddRange(TranslationValidator.ValidateAgainstDefaults(files, logger));
@@ -244,6 +230,35 @@ public static class Program
 		return 0;
 	}
 
+	/// <summary>Reads every <c>{languageCode}.json</c> of the directory.</summary>
+	/// <returns>The readable files by language code, and a problem for every file that was left out.</returns>
+	private static (Dictionary<string, FlatLanguageFile> Files, List<Problem> Problems) LoadLanguageFiles(DirectoryInfo inDir, ILogger logger)
+	{
+		Dictionary<string, FlatLanguageFile> files = [with(StringComparer.Ordinal)];
+		List<Problem> problems = [];
+		foreach (string path in Directory.GetFiles(inDir.FullName, "*.json").Order(StringComparer.Ordinal))
+		{
+			string name = Path.GetFileNameWithoutExtension(path);
+			logger.LogDebug("Reading {Path}", path);
+			// Same policy as import-csv: unknown language codes are skipped and reported, not fatal.
+			if (!Language.TryFromCode(name, out _))
+			{
+				problems.Add(new(Severity.Warning, name, "(file)", "unknown language code; file skipped"));
+				continue;
+			}
+			try
+			{
+				files[name] = FlatLanguageFile.ReadFrom(path);
+				logger.LogInformation("Loaded {Language}: {Count} keys", name, files[name].Count);
+			}
+			catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
+			{
+				problems.Add(new(Severity.Error, name, "(file)", "cannot read flat language file: " + ex.Message));
+			}
+		}
+		return (files, problems);
+	}
+
 	/// <summary>Reports a failed build, warning about a CSV of an earlier run that could be taken for the result.</summary>
 	private static int NoCsv(FileInfo outFile, string message)
 	{
@@ -269,7 +284,7 @@ public static class Program
 		return await WeblateSkip.LoadAllAsync(client, config.UsersAllowedToSkip, logger, cancellationToken);
 	}
 
-	private static async Task<int> WeblateCheckAsync(bool post, int maxComments, FileInfo? summary, ILogger logger, CancellationToken cancellationToken)
+	private static async Task<int> WeblateCheckAsync(DirectoryInfo inDir, bool post, int maxComments, FileInfo? summary, ILogger logger, CancellationToken cancellationToken)
 	{
 		// Problem messages are hashed, so they must not depend on the machine's language.
 		CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
@@ -287,11 +302,15 @@ public static class Program
 
 		WeblateClient? client = null;
 		WeblateCheckResult result;
+		// A file that could not be read was not checked, so the run fails after reporting the others.
+		bool unreadable;
 		try
 		{
+			(Dictionary<string, FlatLanguageFile> files, List<Problem> fileProblems) = LoadLanguageFiles(inDir, logger);
+			unreadable = fileProblems.Any(x => x.Severity == Severity.Error);
 			client = new(WeblateConfig.Load(), token);
 			// Only reads; the one write is below.
-			result = await WeblateCheckResult.PrepareAsync(client, maxComments, logger, cancellationToken);
+			result = await WeblateCheckResult.PrepareAsync(client, files, fileProblems, maxComments, logger, cancellationToken);
 		}
 		catch (Exception ex)
 		{
@@ -342,7 +361,7 @@ public static class Program
 		}
 
 		WriteCheckSummary(summary, result.BuildSummary(post, attempted, rejected, failure));
-		return failure is null && rejected.Count == 0 ? 0 : 1;
+		return failure is null && rejected.Count == 0 && !unreadable ? 0 : 1;
 	}
 
 	private static void WriteCheckSummary(FileInfo? summary, string markdown)

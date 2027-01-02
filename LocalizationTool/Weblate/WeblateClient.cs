@@ -47,9 +47,6 @@ public sealed class WeblateClient : IDisposable
 			new(this._config.ApiUrl, $"components/{this._config.Project}/{this._config.Component}/translations/"),
 			cancellationToken);
 
-	public Task<List<WeblateUnit>> ListUnitsAsync(WeblateTranslation translation, CancellationToken cancellationToken)
-		=> this.GetAllAsync<WeblateUnit>(this.Resolve(translation.UnitsListUrl), cancellationToken);
-
 	/// <param name="query">Weblate search query; it is restricted to the configured component.</param>
 	public Task<List<WeblateUnit>> SearchUnitsAsync(string query, CancellationToken cancellationToken)
 	{

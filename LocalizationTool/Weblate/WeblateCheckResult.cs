@@ -41,97 +41,63 @@ public sealed record CheckFinding(string Language, string Key, long UnitId, stri
 	}
 }
 
-/// <summary>A string that only the owner is told about.</summary>
-/// <param name="WebUrl">Null when the problem is not about one string.</param>
-public sealed record OwnerFinding(Problem Problem, string? WebUrl);
+/// <summary>A failing translation that Weblate does not have (yet).</summary>
+/// <param name="Messages">The problem messages, ordinally sorted.</param>
+public sealed record MissingString(string Language, string Key, IReadOnlyList<string> Messages);
 
 /// <summary>A string with an open bot comment that passes now.</summary>
 public sealed record FixedString(string Language, string Key, string WebUrl);
 
 /// <summary>What a run found, before anything is written to Weblate.</summary>
 /// <param name="ToPost">Failing translations without a comment for their current text, within the limit.</param>
+/// <param name="ChangedSincePush">Failing translations whose text in Weblate is no longer the one in the file.</param>
+/// <param name="OwnerOnly">Problems that only the owner is told about.</param>
 public sealed record WeblateCheckResult(
 	IReadOnlyList<CheckFinding> ToPost,
 	IReadOnlyList<CheckFinding> AlreadyReported,
 	IReadOnlyList<CheckFinding> OverLimit,
+	IReadOnlyList<CheckFinding> ChangedSincePush,
+	IReadOnlyList<MissingString> NotInWeblate,
 	IReadOnlyList<FixedString> FixedButOpen,
-	IReadOnlyList<OwnerFinding> OwnerOnly)
+	IReadOnlyList<Problem> OwnerOnly)
 {
+	// Weblate's limits (weblate/utils/search.py) are 2048 characters for the whole query, 64 clauses and 128 terms.
+	// The margin leaves room for the project and component terms that the client adds.
+	private const int MaxSearchLength = 1800;
+	private const int MaxKeysPerSearch = 50;
+
 	/// <summary>
-	/// Validates the current Weblate text of the component: reads and validates everything and decides what to comment on.
+	/// Validates the pushed files, looks up the failing strings in Weblate and decides what to comment on.
 	/// Sends only GET requests; posting is up to the caller.
 	/// </summary>
 	/// <remarks>Throws on a failed request or unusable data, so that nothing is posted based on partial data.</remarks>
+	/// <param name="files">Language code to content, for the files that could be read.</param>
+	/// <param name="fileProblems">Why the other files were left out.</param>
 	public static async Task<WeblateCheckResult> PrepareAsync(
 		WeblateClient client,
+		IReadOnlyDictionary<string, FlatLanguageFile> files,
+		IReadOnlyList<Problem> fileProblems,
 		int maxComments,
 		ILogger logger,
 		CancellationToken cancellationToken)
 	{
-		// the data comes from the API and not the pushed files, because it has the unit IDs and the newest text.
-		// Anything unexpected throws, so nothing is posted based on partial data.
+		// the files are validated instead of downloading every string; Weblate is only asked about failing strings and
+		// open bot comments, for the unit IDs, links and newest text
 		// (a "translation" is one language of the component, a "unit" is one key in one language, see WeblateSkip.LoadAllAsync)
 
-		// 1. load the component's languages and check that en-US is the source
+		// 1. without English every translation would pass
 		string englishCode = Language.EnglishUS.Code;
-		Dictionary<string, WeblateTranslation> translations = (await client.ListTranslationsAsync(cancellationToken))
-			.ToDictionary(x => x.Url, StringComparer.Ordinal);
-		if (!translations.Values.Any(x => x.LanguageCode == englishCode)
-			|| translations.Values.Any(x => x.IsSource && x.LanguageCode != englishCode))
+		if (!files.TryGetValue(englishCode, out FlatLanguageFile? english) || english.Count == 0)
 		{
-			throw new WeblateException($"The component has no {englishCode} translation as its source.");
+			throw new InvalidDataException(fileProblems.FirstOrDefault(x => x.Language == englishCode)?.Message
+				?? $"{englishCode}.json is missing or has no strings.");
 		}
 
-		// 2. load every language's units into the same shape as the local files,
-		// remembering the unit per language and key for its ID and link
-		Dictionary<string, FlatLanguageFile> files = [with(StringComparer.Ordinal)];
-		Dictionary<(string Language, string Key), WeblateUnit> units = [];
-		List<Problem> problems = [];
-		HashSet<string> codes = [with(StringComparer.Ordinal)];
-		foreach (WeblateTranslation translation in translations.Values.OrderBy(x => x.LanguageCode, StringComparer.Ordinal))
-		{
-			string code = translation.LanguageCode;
-			if (string.IsNullOrEmpty(code))
-				throw new WeblateException($"Cannot tell the language of the file of a translation: {translation.Url}");
+		// 2. validate with the same rules as build-csv
+		List<Problem> problems = TranslationValidator.ValidateAgainstDefaults(files, logger);
 
-			if (!codes.Add(code))
-				throw new WeblateException($"More than one translation has the language code {code}.");
-
-			// Same policy as build-csv: unknown language codes are skipped and reported, not fatal.
-			if (!Language.TryFromCode(code, out _))
-			{
-				problems.Add(new(Severity.Warning, code, "(file)", "unknown language code; file skipped"));
-				continue;
-			}
-
-			FlatLanguageFile file = [];
-			foreach (WeblateUnit unit in await client.ListUnitsAsync(translation, cancellationToken))
-			{
-				if (unit.Context.Length == 0)
-					throw new WeblateException($"Cannot tell the key of a string: {unit.WebUrl}");
-
-				// The language files have no plurals; validating only the first form would hide the others.
-				if (unit.Target.Count > 1)
-					throw new WeblateException($"Unexpected plural string: {unit.WebUrl}");
-
-				// Untranslated strings have a blank text, which the validator ignores as it does in the files.
-				if (!file.TryAdd(unit.Context, unit.Text))
-					throw new WeblateException($"The key of a string is not unique: {unit.WebUrl}");
-
-				units[(code, unit.Context)] = unit;
-			}
-			files[code] = file;
-			logger.LogInformation("Loaded {Language}: {Count} strings", code, file.Count);
-		}
-		// Without English every translation would pass.
-		if (files[englishCode].Count == 0)
-			throw new WeblateException($"The {englishCode} translation has no strings.");
-
-		// 3. validate with the same rules as build-csv
-		problems.AddRange(TranslationValidator.ValidateAgainstDefaults(files, logger));
-
-		// 4. split the problems: errors in translations go to the translator as a comment,
-		// everything else (warnings, English) only to the owner
+		// 3. split the problems: errors in translations go to the translator as a comment,
+		// everything else (warnings, English, unreadable files) only to the owner
 
 		// the check of these keys is incomplete: a translation cannot be compared with English that does not parse
 		HashSet<string> brokenEnglish = problems
@@ -141,44 +107,90 @@ public sealed record WeblateCheckResult(
 		bool ForTranslator(Problem problem)
 			=> problem.Severity == Severity.Error && problem.Language != englishCode;
 
-		List<OwnerFinding> ownerOnly = problems
+		List<Problem> ownerOnly = problems
 			.Where(x => !ForTranslator(x))
-			.Select(x => new OwnerFinding(x, units.GetValueOrDefault((x.Language, x.Key))?.WebUrl))
-			.OrderBy(x => x.Problem.Severity)
-			.ThenBy(x => x.Problem.Language == englishCode ? 0 : 1)
-			.ThenBy(x => x.Problem.Language, StringComparer.Ordinal)
-			.ThenBy(x => x.Problem.Key, StringComparer.Ordinal)
-			.ThenBy(x => x.Problem.Message, StringComparer.Ordinal)
+			.Concat(fileProblems)
+			.OrderBy(x => x.Severity)
+			.ThenBy(x => x.Language == englishCode ? 0 : 1)
+			.ThenBy(x => x.Language, StringComparer.Ordinal)
+			.ThenBy(x => x.Key, StringComparer.Ordinal)
+			.ThenBy(x => x.Message, StringComparer.Ordinal)
 			.ToList();
 
-		// 5. per failing string, read its comments and decide: already reported, to post, or over the limit.
+		// 4. load the component's languages, to map the bot's language codes to Weblate's, and check that en-US is the source
+		Dictionary<string, WeblateTranslation> translations = (await client.ListTranslationsAsync(cancellationToken))
+			.ToDictionary(x => x.Url, StringComparer.Ordinal);
+		if (!translations.Values.Any(x => x.LanguageCode == englishCode)
+			|| translations.Values.Any(x => x.IsSource && x.LanguageCode != englishCode))
+		{
+			throw new WeblateException($"The component has no {englishCode} translation as its source.");
+		}
+		Dictionary<string, WeblateTranslation> languages = [with(StringComparer.Ordinal)];
+		foreach (WeblateTranslation translation in translations.Values)
+		{
+			if (string.IsNullOrEmpty(translation.LanguageCode))
+				throw new WeblateException($"Cannot tell the language of the file of a translation: {translation.Url}");
+
+			if (!languages.TryAdd(translation.LanguageCode, translation))
+				throw new WeblateException($"More than one translation has the language code {translation.LanguageCode}.");
+		}
+
+		// 5. per language, look up the failing strings; per failing string, decide: not in Weblate, changed since the
+		// push, already reported, to post, or over the limit.
 		// The marker is "validator-id: <hash>" over messages and text (see CheckFinding.ComputeHash), so changed text
 		// or problems give a new comment and the same text with the same problems never gets two
 		List<CheckFinding> toPost = [];
 		List<CheckFinding> alreadyReported = [];
 		List<CheckFinding> overLimit = [];
-		HashSet<long> failing = [];
-		foreach (IGrouping<(string Language, string Key), Problem> group in problems
+		List<CheckFinding> changedSincePush = [];
+		List<MissingString> notInWeblate = [];
+		HashSet<(string Language, string Key)> failing = [];
+		foreach (IGrouping<string, Problem> language in problems
 			.Where(ForTranslator)
-			.GroupBy(x => (x.Language, x.Key))
-			.OrderBy(x => x.Key.Language, StringComparer.Ordinal)
-			.ThenBy(x => x.Key.Key, StringComparer.Ordinal))
+			.GroupBy(x => x.Language, StringComparer.Ordinal)
+			.OrderBy(x => x.Key, StringComparer.Ordinal))
 		{
-			WeblateUnit unit = units[group.Key];
-			failing.Add(unit.Id);
-			List<string> messages = group.Select(x => x.Message).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-			CheckFinding finding = new(group.Key.Language, group.Key.Key, unit.Id, unit.WebUrl, messages,
-				CheckFinding.ComputeHash(messages, unit.Text));
+			List<IGrouping<string, Problem>> keys = language
+				.GroupBy(x => x.Key, StringComparer.Ordinal)
+				.OrderBy(x => x.Key, StringComparer.Ordinal)
+				.ToList();
+			Dictionary<string, WeblateUnit> units = languages.TryGetValue(language.Key, out WeblateTranslation? translation)
+				? await FindUnitsAsync(client, translation, keys.Select(x => x.Key), cancellationToken)
+				: [];
 
-			// listing a unit's comments returns resolved ones too, which is wanted here
-			string marker = $"{CheckFinding.MarkerName}: {finding.Hash}";
-			List<WeblateComment> comments = await client.ListCommentsAsync(unit.Id, cancellationToken);
-			if (comments.Any(x => x.Text.Contains(marker, StringComparison.Ordinal)))
-				alreadyReported.Add(finding);
-			else if (toPost.Count < maxComments)
-				toPost.Add(finding);
-			else
-				overLimit.Add(finding);
+			foreach (IGrouping<string, Problem> group in keys)
+			{
+				failing.Add((language.Key, group.Key));
+				List<string> messages = group.Select(x => x.Message).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+				if (!units.TryGetValue(group.Key, out WeblateUnit? unit))
+				{
+					notInWeblate.Add(new(language.Key, group.Key, messages));
+					continue;
+				}
+
+				// The language files have no plurals; validating only the first form would hide the others.
+				if (unit.Target.Count > 1)
+					throw new WeblateException($"Unexpected plural string: {unit.WebUrl}");
+
+				CheckFinding finding = new(language.Key, group.Key, unit.Id, unit.WebUrl, messages,
+					CheckFinding.ComputeHash(messages, unit.Text));
+				// the problems are those of the file, so a newer text is left to the run of its push
+				if (!IsUnchanged(unit, files[language.Key], english))
+				{
+					changedSincePush.Add(finding);
+					continue;
+				}
+
+				// listing a unit's comments returns resolved ones too, which is wanted here
+				string marker = $"{CheckFinding.MarkerName}: {finding.Hash}";
+				List<WeblateComment> comments = await client.ListCommentsAsync(unit.Id, cancellationToken);
+				if (comments.Any(x => x.Text.Contains(marker, StringComparison.Ordinal)))
+					alreadyReported.Add(finding);
+				else if (toPost.Count < maxComments)
+					toPost.Add(finding);
+				else
+					overLimit.Add(finding);
+			}
 		}
 
 		// 6. find strings that pass now but still have an open bot comment. The search only returns unresolved comments.
@@ -190,11 +202,12 @@ public sealed record WeblateCheckResult(
 			if (!translations.TryGetValue(unit.TranslationUrl, out WeblateTranslation? translation))
 				throw new WeblateException($"Cannot tell the language of a commented string: {unit.WebUrl}");
 
-			// only strings that were validated in full can be said to pass
+			// only strings that were validated, and still have the validated text, can be said to pass
 			if (translation.LanguageCode != englishCode
-				&& files.ContainsKey(translation.LanguageCode)
+				&& files.TryGetValue(translation.LanguageCode, out FlatLanguageFile? file)
 				&& !brokenEnglish.Contains(unit.Context)
-				&& !failing.Contains(unit.Id))
+				&& !failing.Contains((translation.LanguageCode, unit.Context))
+				&& IsUnchanged(unit, file, english))
 			{
 				fixedButOpen.Add(new(translation.LanguageCode, unit.Context, unit.WebUrl));
 			}
@@ -205,9 +218,67 @@ public sealed record WeblateCheckResult(
 			.ToList();
 
 		// 7. log the totals and return
-		logger.LogInformation("Weblate check: {ToPost} to post, {Reported} already reported, {Over} over the limit, {Fixed} fixed but open",
-			toPost.Count, alreadyReported.Count, overLimit.Count, fixedButOpen.Count);
-		return new(toPost, alreadyReported, overLimit, fixedButOpen, ownerOnly);
+		logger.LogInformation(
+			"Weblate check: {ToPost} to post, {Reported} already reported, {Over} over the limit, {Changed} changed since the push, {Missing} not in Weblate, {Fixed} fixed but open",
+			toPost.Count, alreadyReported.Count, overLimit.Count, changedSincePush.Count, notInWeblate.Count, fixedButOpen.Count);
+		return new(toPost, alreadyReported, overLimit, changedSincePush, notInWeblate, fixedButOpen, ownerOnly);
+	}
+
+	/// <summary>
+	/// Whether Weblate still has the text and the English that were validated, ignoring line endings.
+	/// A key missing from a file counts as empty text.
+	/// </summary>
+	private static bool IsUnchanged(WeblateUnit unit, FlatLanguageFile file, FlatLanguageFile english)
+	{
+		bool Same(string weblateText, FlatLanguageFile validated)
+			=> weblateText.ReplaceLineEndings("\n") == (validated.GetValueOrDefault(unit.Context) ?? "").ReplaceLineEndings("\n");
+
+		return Same(unit.Text, file) && Same(unit.SourceText, english);
+	}
+
+	/// <summary>The units of these keys in one language, searching for several keys at once.</summary>
+	/// <returns>Key to unit; keys that Weblate does not have are absent.</returns>
+	private static async Task<Dictionary<string, WeblateUnit>> FindUnitsAsync(
+		WeblateClient client,
+		WeblateTranslation translation,
+		IEnumerable<string> keys,
+		CancellationToken cancellationToken)
+	{
+		static string Quote(string value) => $"\"{value.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"";
+
+		HashSet<string> wanted = keys.ToHashSet(StringComparer.Ordinal);
+		string prefix = $"language:={Quote(translation.WeblateLanguage.Code)} AND ";
+
+		List<string> queries = [];
+		List<string> terms = [];
+		int length = 0;
+		foreach (string term in wanted.Order(StringComparer.Ordinal).Select(x => "key:=" + Quote(x)))
+		{
+			if (terms.Count > 0 && (terms.Count == MaxKeysPerSearch || prefix.Length + length + term.Length + 2 > MaxSearchLength))
+			{
+				queries.Add($"{prefix}({string.Join(" OR ", terms)})");
+				terms.Clear();
+				length = 0;
+			}
+			terms.Add(term);
+			length += term.Length + " OR ".Length;
+		}
+		if (terms.Count > 0)
+			queries.Add($"{prefix}({string.Join(" OR ", terms)})");
+
+		Dictionary<string, WeblateUnit> units = [with(StringComparer.Ordinal)];
+		foreach (string query in queries)
+		{
+			foreach (WeblateUnit unit in await client.SearchUnitsAsync(query, cancellationToken))
+			{
+				// the search may ignore case, so anything but the exact language and key is dropped
+				if (unit.TranslationUrl != translation.Url || !wanted.Contains(unit.Context)) continue;
+
+				if (!units.TryAdd(unit.Context, unit))
+					throw new WeblateException($"The key of a string is not unique: {unit.WebUrl}");
+			}
+		}
+		return units;
 	}
 
 	/// <summary>The Markdown summary of the run.</summary>
@@ -222,55 +293,62 @@ public sealed record WeblateCheckResult(
 		string? failure)
 	{
 		StringBuilder sb = new();
+
+		static string LinkedKey(string language, string key, string webUrl)
+			=> $"{WeblateMarkdown.Code(language)} {WeblateMarkdown.Code(key)} ([open]({WeblateMarkdown.Link(webUrl)}))";
+
+		void AppendFindings(string title, IReadOnlyList<CheckFinding> findings)
+			=> AppendSection(title, findings
+				.Select(x => $"{LinkedKey(x.Language, x.Key, x.WebUrl)}: "
+					+ string.Join("; ", x.Messages.Select(message => WeblateMarkdown.Code(message))))
+				.ToList());
+
+		void AppendSection(string title, IReadOnlyList<string> lines)
+		{
+			sb.Append($"### {title} ({lines.Count})\n\n");
+			if (lines.Count == 0)
+				sb.Append("None.\n");
+
+			foreach (string line in lines)
+			{
+				sb.Append($"- {line}\n");
+			}
+			sb.Append('\n');
+		}
+
 		sb.Append("## Weblate check\n\n");
 		if (post)
 		{
-			AppendFindings(sb, "Posted", this.ToPost.Take(attempted).Where(x => !rejected.ContainsKey(x.UnitId)).ToList());
-			AppendSection(sb, "Failed", this.ToPost
+			AppendFindings("Posted", this.ToPost.Take(attempted).Where(x => !rejected.ContainsKey(x.UnitId)).ToList());
+			AppendSection("Failed", this.ToPost
 				.Where(x => rejected.ContainsKey(x.UnitId))
-				.Select(x => $"{WeblateMarkdown.Code(x.Language)} {WeblateMarkdown.Code(x.Key)} ([open]({WeblateMarkdown.Link(x.WebUrl)})): "
+				.Select(x => $"{LinkedKey(x.Language, x.Key, x.WebUrl)}: "
 					+ WeblateMarkdown.Code(rejected[x.UnitId]))
 				.ToList());
 			if (failure is not null)
 			{
 				sb.Append($"Posting failed and stopped: {WeblateMarkdown.Code(failure)}\n\n");
-				AppendFindings(sb, "Not posted", this.ToPost.Skip(attempted).ToList());
+				AppendFindings("Not posted", this.ToPost.Skip(attempted).ToList());
 			}
 		}
 		else
 		{
 			sb.Append("Dry run: nothing was posted.\n\n");
-			AppendFindings(sb, "Would post", this.ToPost);
+			AppendFindings("Would post", this.ToPost);
 		}
-		AppendFindings(sb, "Already reported", this.AlreadyReported);
-		AppendFindings(sb, "Over the limit", this.OverLimit);
-		AppendSection(sb, "Fixed but still open (resolve these comments)", this.FixedButOpen
-			.Select(x => $"{WeblateMarkdown.Code(x.Language)} {WeblateMarkdown.Code(x.Key)} ([open]({WeblateMarkdown.Link(x.WebUrl)}))")
-			.ToList());
-		AppendSection(sb, "For the maintainer only", this.OwnerOnly
-			.Select(x => $"{x.Problem.Severity} {WeblateMarkdown.Code(x.Problem.Language)} {WeblateMarkdown.Code(x.Problem.Key)}: "
-				+ WeblateMarkdown.Code(x.Problem.Message)
-				+ (x.WebUrl is null ? "" : $" ([open]({WeblateMarkdown.Link(x.WebUrl)}))"))
-			.ToList());
-		return sb.ToString();
-	}
-
-	private static void AppendFindings(StringBuilder sb, string title, IReadOnlyList<CheckFinding> findings)
-		=> AppendSection(sb, title, findings
-			.Select(x => $"{WeblateMarkdown.Code(x.Language)} {WeblateMarkdown.Code(x.Key)} ([open]({WeblateMarkdown.Link(x.WebUrl)})): "
+		AppendFindings("Already reported", this.AlreadyReported);
+		AppendFindings("Over the limit", this.OverLimit);
+		AppendFindings("Changed in Weblate since the push", this.ChangedSincePush);
+		AppendSection("Not in Weblate yet", this.NotInWeblate
+			.Select(x => $"{WeblateMarkdown.Code(x.Language)} {WeblateMarkdown.Code(x.Key)}: "
 				+ string.Join("; ", x.Messages.Select(message => WeblateMarkdown.Code(message))))
 			.ToList());
-
-	private static void AppendSection(StringBuilder sb, string title, IReadOnlyList<string> lines)
-	{
-		sb.Append($"### {title} ({lines.Count})\n\n");
-		if (lines.Count == 0)
-			sb.Append("None.\n");
-
-		foreach (string line in lines)
-		{
-			sb.Append($"- {line}\n");
-		}
-		sb.Append('\n');
+		AppendSection("Fixed but still open (resolve these comments)", this.FixedButOpen
+			.Select(x => LinkedKey(x.Language, x.Key, x.WebUrl))
+			.ToList());
+		AppendSection("For the maintainer only", this.OwnerOnly
+			.Select(x => $"{x.Severity} {WeblateMarkdown.Code(x.Language)} {WeblateMarkdown.Code(x.Key)}: {WeblateMarkdown.Code(x.Message)}")
+			.ToList());
+		return sb.ToString();
 	}
 }
