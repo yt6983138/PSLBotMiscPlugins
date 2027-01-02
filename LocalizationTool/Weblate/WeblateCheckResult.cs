@@ -4,10 +4,11 @@ using System.Text;
 
 namespace LocalizationTool.Weblate;
 
-/// <summary>A translation with errors, to be reported on its Weblate string.</summary>
-/// <param name="Messages">The problem messages, ordinally sorted.</param>
+/// <summary>A translation with errors, or else copied from English, to be reported on its Weblate string.</summary>
+/// <param name="HasError">False when the only problem is a warning for the translator.</param>
+/// <param name="Messages">The problem messages, ordinally sorted; only the errors if there are any.</param>
 /// <param name="Hash">Identifies the version of the text with these problems; see <see cref="ComputeHash"/>.</param>
-public sealed record CheckFinding(string Language, string Key, long UnitId, string WebUrl, IReadOnlyList<string> Messages, string Hash)
+public sealed record CheckFinding(string Language, string Key, long UnitId, string WebUrl, bool HasError, IReadOnlyList<string> Messages, string Hash)
 {
 	/// <summary>Starts the last line of a bot comment; also what the open bot comments are searched by.</summary>
 	public const string MarkerName = "validator-id";
@@ -31,9 +32,18 @@ public sealed record CheckFinding(string Language, string Key, long UnitId, stri
 	/// <summary>The comment for this string.</summary>
 	public string BuildComment()
 	{
+		string marker = $"`{MarkerName}: {this.Hash}`";
+		// a warning holds nothing back, so this text must not say that the translation is unused
+		if (!this.HasError)
+		{
+			return "**This text is identical to English.** Please translate it, or clear it so that it follows the English text.\n\n"
+				+ "Resolve this comment only if the text must stay as it is.\n\n"
+				+ marker;
+		}
+
 		const string Header = "**Automatic check failed.** This translation will not be used in the bot until it is fixed.\n\n";
 		string footer = "\nPlease correct the text. You can then resolve this comment, or leave that to the maintainer.\n\n"
-			+ $"`{MarkerName}: {this.Hash}`";
+			+ marker;
 
 		// Weblate accepts at most 1000 characters. A string has at most two errors today (length, and either syntax or
 		// placeholders), so 300 per message fits. If it ever does not, Weblate rejects the comment and the run lists it as failed
@@ -41,7 +51,7 @@ public sealed record CheckFinding(string Language, string Key, long UnitId, stri
 	}
 }
 
-/// <summary>A failing translation that Weblate does not have (yet).</summary>
+/// <summary>A translation to be reported that Weblate does not have (yet).</summary>
 /// <param name="Messages">The problem messages, ordinally sorted.</param>
 public sealed record MissingString(string Language, string Key, IReadOnlyList<string> Messages);
 
@@ -49,8 +59,8 @@ public sealed record MissingString(string Language, string Key, IReadOnlyList<st
 public sealed record FixedString(string Language, string Key, string WebUrl);
 
 /// <summary>What a run found, before anything is written to Weblate.</summary>
-/// <param name="ToPost">Failing translations without a comment for their current text, within the limit.</param>
-/// <param name="ChangedSincePush">Failing translations whose text in Weblate is no longer the one in the file.</param>
+/// <param name="ToPost">Findings without a comment for their current text, within the limit; those with errors first.</param>
+/// <param name="ChangedSincePush">Findings whose text in Weblate is no longer the one in the file.</param>
 /// <param name="OwnerOnly">Problems that only the owner is told about.</param>
 public sealed record WeblateCheckResult(
 	IReadOnlyList<CheckFinding> ToPost,
@@ -67,7 +77,7 @@ public sealed record WeblateCheckResult(
 	private const int MaxKeysPerSearch = 50;
 
 	/// <summary>
-	/// Validates the pushed files, looks up the failing strings in Weblate and decides what to comment on.
+	/// Validates the pushed files, looks up the strings to report in Weblate and decides what to comment on.
 	/// Sends only GET requests; posting is up to the caller.
 	/// </summary>
 	/// <remarks>Throws on a failed request or unusable data, so that nothing is posted based on partial data.</remarks>
@@ -81,7 +91,7 @@ public sealed record WeblateCheckResult(
 		ILogger logger,
 		CancellationToken cancellationToken)
 	{
-		// the files are validated instead of downloading every string; Weblate is only asked about failing strings and
+		// the files are validated instead of downloading every string; Weblate is only asked about strings to report and
 		// open bot comments, for the unit IDs, links and newest text
 		// (a "translation" is one language of the component, a "unit" is one key in one language, see WeblateSkip.LoadAllAsync)
 
@@ -96,19 +106,25 @@ public sealed record WeblateCheckResult(
 		// 2. validate with the same rules as build-csv
 		List<Problem> problems = TranslationValidator.ValidateAgainstDefaults(files, logger);
 
-		// 3. split the problems: errors in translations go to the translator as a comment,
-		// everything else (warnings, English, unreadable files) only to the owner
+		// 3. split the problems: errors in translations, and warnings marked for the translator, go into a comment,
+		// everything else (other warnings, English, unreadable files) only to the owner
 
 		// the check of these keys is incomplete: a translation cannot be compared with English that does not parse
 		HashSet<string> brokenEnglish = problems
 			.Where(x => x.Severity == Severity.Error && x.Language == englishCode)
 			.Select(x => x.Key)
 			.ToHashSet(StringComparer.Ordinal);
-		bool ForTranslator(Problem problem)
-			=> problem.Severity == Severity.Error && problem.Language != englishCode;
+		// a string with an error is reported for its errors alone, so that a warning changes neither its comment nor its hash
+		HashSet<(string Language, string Key)> withError = problems
+			.Where(x => x.Severity == Severity.Error)
+			.Select(x => (x.Language, x.Key))
+			.ToHashSet();
+		bool GoesIntoComment(Problem problem)
+			=> problem.Language != englishCode
+				&& (problem.Severity == Severity.Error || (problem.ForTranslator && !withError.Contains((problem.Language, problem.Key))));
 
 		List<Problem> ownerOnly = problems
-			.Where(x => !ForTranslator(x))
+			.Where(x => !GoesIntoComment(x))
 			.Concat(fileProblems)
 			.OrderBy(x => x.Severity)
 			.ThenBy(x => x.Language == englishCode ? 0 : 1)
@@ -135,18 +151,17 @@ public sealed record WeblateCheckResult(
 				throw new WeblateException($"More than one translation has the language code {translation.LanguageCode}.");
 		}
 
-		// 5. per language, look up the failing strings; per failing string, decide: not in Weblate, changed since the
-		// push, already reported, to post, or over the limit.
+		// 5. per language, look up the strings to report; per string, decide: not in Weblate, changed since the
+		// push, already reported, or unreported. Then the unreported of all languages share the limit.
 		// The marker is "validator-id: <hash>" over messages and text (see CheckFinding.ComputeHash), so changed text
 		// or problems give a new comment and the same text with the same problems never gets two
-		List<CheckFinding> toPost = [];
+		List<CheckFinding> unreported = [];
 		List<CheckFinding> alreadyReported = [];
-		List<CheckFinding> overLimit = [];
 		List<CheckFinding> changedSincePush = [];
 		List<MissingString> notInWeblate = [];
 		HashSet<(string Language, string Key)> failing = [];
 		foreach (IGrouping<string, Problem> language in problems
-			.Where(ForTranslator)
+			.Where(GoesIntoComment)
 			.GroupBy(x => x.Language, StringComparer.Ordinal)
 			.OrderBy(x => x.Key, StringComparer.Ordinal))
 		{
@@ -172,8 +187,8 @@ public sealed record WeblateCheckResult(
 				if (unit.Target.Count > 1)
 					throw new WeblateException($"Unexpected plural string: {unit.WebUrl}");
 
-				CheckFinding finding = new(language.Key, group.Key, unit.Id, unit.WebUrl, messages,
-					CheckFinding.ComputeHash(messages, unit.Text));
+				CheckFinding finding = new(language.Key, group.Key, unit.Id, unit.WebUrl,
+					group.Any(x => x.Severity == Severity.Error), messages, CheckFinding.ComputeHash(messages, unit.Text));
 				// the problems are those of the file, so a newer text is left to the run of its push
 				if (!IsUnchanged(unit, files[language.Key], english))
 				{
@@ -186,12 +201,19 @@ public sealed record WeblateCheckResult(
 				List<WeblateComment> comments = await client.ListCommentsAsync(unit.Id, cancellationToken);
 				if (comments.Any(x => x.Text.Contains(marker, StringComparison.Ordinal)))
 					alreadyReported.Add(finding);
-				else if (toPost.Count < maxComments)
-					toPost.Add(finding);
 				else
-					overLimit.Add(finding);
+					unreported.Add(finding);
 			}
 		}
+
+		// errors first, so that warnings never take their place
+		unreported = unreported
+			.OrderByDescending(x => x.HasError)
+			.ThenBy(x => x.Language, StringComparer.Ordinal)
+			.ThenBy(x => x.Key, StringComparer.Ordinal)
+			.ToList();
+		List<CheckFinding> toPost = unreported.Take(maxComments).ToList();
+		List<CheckFinding> overLimit = unreported.Skip(maxComments).ToList();
 
 		// 6. find strings that pass now but still have an open bot comment. The search only returns unresolved comments.
 		// The API cannot resolve comments, so these are listed for the owner to resolve by hand.

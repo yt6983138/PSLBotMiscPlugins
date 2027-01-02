@@ -20,6 +20,7 @@ This applies to UX strings only. Weblate stays hosted.
 - **CI check:** a job in the translations repository, run when Weblate pushes changes to the UX strings, validates the pushed translations and comments on failing ones, but only where Weblate still has the same text. `build-csv` stays local and owner-run.
 - **Broken translations:** `build-csv` leaves them out, so production keeps the text it already has.
 - **Broken English:** `build-csv` writes no CSV.
+- **Copied English:** a translation equal to the English text (line endings aside) gets a warning, whatever its length and role, command and option names included. Only English variants such as `en-GB` are exempt. `build-csv` keeps the text. This is the only warning that the CI check comments on; errors come first within the comment limit. A resolved comment means the text must stay as it is, and the same text is not commented on again.
 - **Manual skip:** `build-csv` also leaves out translations with an unresolved `!skip` comment from a listed Weblate user. On a source string, the comment skips every language except English. The list is configurable and initially holds only the owner.
 
 ## Superseded points of ADR 0017
@@ -52,3 +53,4 @@ None.
 ## Revisions
 
 - 2027-01-02: the CI check validates the pushed files instead of the text read from Weblate, because downloading every string was too slow. Owner decision.
+- 2027-01-02: added the copied-English warning, because a copy of the English looks translated, bypasses the fallback language and keeps the old text when the English changes. It covers every length and role, names included, since any copy stays on the old text while a cleared translation follows the English. Owner decision.

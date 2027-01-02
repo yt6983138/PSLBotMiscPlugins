@@ -9,7 +9,8 @@ public enum Severity
 	Warning
 }
 
-public sealed record Problem(Severity Severity, string Language, string Key, string Message);
+/// <param name="ForTranslator">A warning that the translator has to see too, not only the owner.</param>
+public sealed record Problem(Severity Severity, string Language, string Key, string Message, bool ForTranslator = false);
 
 /// <summary>
 /// Validates flat language files against the English file and the code defaults.
@@ -128,6 +129,13 @@ public sealed class TranslationValidator
 				if (diff is not null)
 				{
 					problems.Add(new(Severity.Error, language, key, $"placeholders differ from en-US: {diff}"));
+				}
+
+				// English variants such as en-GB are expected to repeat en-US
+				if (!language.StartsWith("en-", StringComparison.Ordinal)
+					&& text.ReplaceLineEndings() == english[key].ReplaceLineEndings())
+				{
+					problems.Add(new(Severity.Warning, language, key, "identical to the en-US text; translate or clear it", ForTranslator: true));
 				}
 			}
 		}
