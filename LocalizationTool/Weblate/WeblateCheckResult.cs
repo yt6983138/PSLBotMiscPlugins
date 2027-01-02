@@ -36,13 +36,13 @@ public sealed record CheckFinding(string Language, string Key, long UnitId, stri
 		// a warning holds nothing back, so this text must not say that the translation is unused
 		if (!this.HasError)
 		{
-			return "**This text is identical to English.** Please translate it, or clear it so that it follows the English text.\n\n"
+			return "**This text is identical to English.** Please translate it, or clear it so that it follows the English text. Do not translate command and option names, only clear them.\n\n"
 				+ "Resolve this comment only if the text must stay as it is.\n\n"
 				+ marker;
 		}
 
 		const string Header = "**Automatic check failed.** This translation will not be used in the bot until it is fixed.\n\n";
-		string footer = "\nPlease correct the text. You can then resolve this comment, or leave that to the maintainer.\n\n"
+		string footer = "\nPlease correct or clear the text. You can then resolve this comment, or leave that to the maintainer.\n\n"
 			+ marker;
 
 		// Weblate accepts at most 1000 characters. A string has at most two errors today (length, and either syntax or

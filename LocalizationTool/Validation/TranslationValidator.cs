@@ -101,6 +101,13 @@ public sealed class TranslationValidator
 				}
 
 				KeyRole role = this._roles.GetRole(key);
+				// ahead of the other checks, so that this is the only error: the fix is to clear the text, not to correct it
+				if (!isEnglish && role == KeyRole.Name && text != english[key])
+				{
+					problems.Add(new(Severity.Error, language, key, "command and option names must stay in English; clear this translation"));
+					continue;
+				}
+
 				string? limit = KeyRoles.Validate(role, text);
 				if (limit is not null)
 				{
