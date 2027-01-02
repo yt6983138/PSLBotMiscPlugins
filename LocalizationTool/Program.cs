@@ -343,8 +343,10 @@ public static class Program
 							await client.PostCommentAsync(finding.UnitId, finding.BuildComment(), cancellationToken);
 						}
 						// These are about one string; the others may still work.
-						catch (WeblateException ex) when (ex.StatusCode is 400 or 403 or 404)
+						catch (WeblateException ex) when (ex.StatusCode is 400 or 403 or 404 or 503)
 						{
+							await Task.Delay(500, cancellationToken); // avoid flooding Weblate with the next comment
+
 							logger.LogError(ex, "Weblate rejected the comment on {Url}", finding.WebUrl);
 							rejected[finding.UnitId] = ex.Message;
 						}
