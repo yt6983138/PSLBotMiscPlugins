@@ -73,7 +73,7 @@ public static class Program
 		};
 		Option<FileInfo> buildOutOption = new("--out")
 		{
-			Description = "Upload CSV to write (Key,<lang>,... layout of /csv-to-localization). Translations with errors are left blank. Not written when en-US.json is missing, unreadable or has an error.",
+			Description = "Upload CSV to write (Key,<lang>,... layout of /csv-to-localization). Translations with errors are left blank, and the import removes the text of a blank cell. A language without a readable file gets no column. Not written when en-US.json is missing, unreadable or has an error.",
 			Required = true
 		};
 		Option<bool> buildWeblateSkipsOption = new("--weblate-skips")
@@ -184,8 +184,10 @@ public static class Program
 			return NoCsv(outFile, $"{englishErrors} error(s) in {englishCode}; no CSV written. Fix the English text first.");
 
 		// Keys: everything in en-US.json (orphaned keys not in code included, they are harmless); translation keys
-		// without English text were already excluded and reported. Columns: all Language values, like /localization-to-csv.
-		List<string> codes = Enum.GetValues<Language>().Select(x => x.Code).ToList();
+		// without English text were already excluded and reported. Columns: the Language values with a readable file; the
+		// import removes the text of a blank cell, so a column blanked by a failure would wipe that language.
+		List<string> allCodes = Enum.GetValues<Language>().Select(x => x.Code).ToList();
+		List<string> codes = allCodes.Where(files.ContainsKey).ToList();
 
 		List<WeblateSkip> skips = [];
 		if (weblateSkips)
@@ -204,12 +206,17 @@ public static class Program
 		ILookup<bool, WeblateSkip> applicable = skips
 			.ToLookup(x => codes.Contains(x.Language) && files[englishCode].ContainsKey(x.Key));
 
-		List<HeldBack> heldBack = HeldBack.Collect(problems, applicable[true]);
+		// A language without a column has nothing to hold back; the import leaves it alone.
+		List<HeldBack> heldBack = HeldBack.Collect(problems.Where(x => codes.Contains(x.Language)), applicable[true]);
 		Console.Write(HeldBack.Format(heldBack));
 		if (weblateSkips)
-			Console.Write(WeblateSkip.Format("Skipped in Weblate but not in this CSV (unknown language, or key not in en-US.json)", applicable[false].ToList()));
+			Console.Write(WeblateSkip.Format("Skipped in Weblate but not in this CSV (unknown language, language without a column, or key not in en-US.json)", applicable[false].ToList()));
 		else
 			Console.Write("Weblate skips were not applied (--weblate-skips not given).\n");
+
+		List<string> leftOut = allCodes.Except(codes).ToList();
+		if (leftOut.Count > 0)
+			Console.Write($"Columns left out, file missing or unreadable ({leftOut.Count}): {string.Join(", ", leftOut)}\nThe import leaves these languages as they are.\n");
 
 		HashSet<(string Language, string Key)> blankCells = heldBack.Select(x => (x.Language, x.Key)).ToHashSet();
 
@@ -218,8 +225,7 @@ public static class Program
 			files[englishCode].Keys.Select(key => new LocalizationCsv.Row(key,
 				codes.Select(code =>
 					!blankCells.Contains((code, key))
-					&& files.TryGetValue(code, out FlatLanguageFile? file)
-					&& file.TryGetValue(key, out string? value)
+					&& files[code].TryGetValue(key, out string? value)
 					&& value is not null ? value : "").ToList())));
 		string csv = await table.SerializeAsCsvAsync();
 

@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+
 namespace LocalizationTool.Commands;
 
 [AddToGlobal]
@@ -30,7 +32,11 @@ public class CsvToLocalization : AdminCommandBase
 		foreach (LocalizationCsv.Row row in parsed.Rows)
 		{
 			if (!localizationManager.TryGet(row.Key, out LocalizedString? localizedString))
+			{
+				if (row.Texts.All(x => LocalizationCsv.IsBlank(x))) continue;
+
 				localizedString = localizationManager.CreateAndAdd(row.Key, []);
+			}
 
 			for (int i = 0; i < parsed.LanguageCodes.Count; i++)
 			{
@@ -38,7 +44,16 @@ public class CsvToLocalization : AdminCommandBase
 				string value = row.Texts[i];
 
 				if (LocalizationCsv.IsBlank(value))
+				{
+					// A cleared translation: remove it so that lookup falls back.
+					if (Language.TryFromCode(language, out Language cleared)
+						&& cleared != Language.EnglishUS
+						&& localizedString.LocalizedStrings.Remove(cleared))
+					{
+						this._logger.LogInformation("Removed localized text {Key} for language {Language}", row.Key, language);
+					}
 					continue;
+				}
 
 				if (localizedString.ContainsKey(language))
 				{

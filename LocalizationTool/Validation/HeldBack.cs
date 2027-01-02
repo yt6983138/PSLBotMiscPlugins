@@ -34,7 +34,7 @@ public sealed record HeldBack(string Language, string Key, string Reason)
 			sb.Append($"  [{item.Language}] {item.Key}: {item.Reason}\n");
 		}
 		if (heldBack.Count > 0)
-			sb.Append("These are left blank in the CSV; production keeps its current text for them.\n");
+			sb.Append("These are left blank in the CSV; the import removes their text, so the bot falls back to another language.\n");
 
 		return sb.ToString();
 	}
